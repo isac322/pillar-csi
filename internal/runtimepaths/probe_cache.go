@@ -5,18 +5,24 @@ import "sync"
 // ProbeCache stores string entries keyed by non-empty names.
 type ProbeCache struct {
 	mu    sync.Mutex
-	items map[string]*string
+	items map[string]string
 }
 
 func (c *ProbeCache) LookupOrSet(key string, val *string) string {
-	c.mu.Lock()
 	if key == "" {
 		return ""
 	}
+	c.mu.Lock()
 	defer c.mu.Unlock()
 	if existing, ok := c.items[key]; ok {
-		return *existing
+		return existing
 	}
-	c.items[key] = val
+	if val == nil {
+		return ""
+	}
+	if c.items == nil {
+		c.items = make(map[string]string)
+	}
+	c.items[key] = *val
 	return *val
 }
