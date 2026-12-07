@@ -657,3 +657,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and project rul
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+<!-- direct model-api live e2e test -->
