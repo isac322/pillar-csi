@@ -2,6 +2,7 @@ package runtimepaths
 
 import "sync"
 
+// ProbeCache stores string entries keyed by non-empty names.
 type ProbeCache struct {
 	mu    sync.Mutex
 	items map[string]*string
