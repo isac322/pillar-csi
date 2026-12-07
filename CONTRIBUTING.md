@@ -98,3 +98,5 @@ Before installing host kernel modules, the Kind, External Storage, and daily Doc
 ## License
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+
+<!-- e2e-doc-check -->
