@@ -201,6 +201,15 @@ jobs:
             echo "ERROR: /dev/mapper/control missing after dm_mod load"
             exit 1
           fi
+          # Kind nodes share the runner kernel's root inotify limits; raise to Kind's
+          # recommended floor so kubelet/cAdvisor and nfsdcld do not hit EMFILE on
+          # multi-node clusters (same floor as test/docker-e2e/entrypoint.sh).
+          if [ "$(sysctl -n fs.inotify.max_user_instances)" -lt 512 ]; then
+            sudo sysctl -w fs.inotify.max_user_instances=512
+          fi
+          if [ "$(sysctl -n fs.inotify.max_user_watches)" -lt 524288 ]; then
+            sudo sysctl -w fs.inotify.max_user_watches=524288
+          fi
 
       # ── pre-pull base and third-party images ───────────────────────────────
       # Warm the local Docker daemon before image builds and Kind creation.
