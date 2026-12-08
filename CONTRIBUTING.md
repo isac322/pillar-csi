@@ -10,7 +10,7 @@ You need Go 1.27.4 (see [go.mod](go.mod)), `make`, and Docker for the end-to-end
 
 Dependency updates target the newest compatible stable releases under the existing module paths. Keep `github.com/google/cel-go` at v0.31.0, the last release on the old path; v0.32.0 uses `cel.dev/cel-go`. Kubernetes v0.37.3 requires SMD/v6 schema types, with `sigs.k8s.io/structured-merge-diff/v6` kept at v6.4.2. kube-openapi's SMD/v7 migration landed in [upstream PR #636](https://github.com/kubernetes/kube-openapi/pull/636) on September 4, making newer revisions type-incompatible with Kubernetes v0.37.3. Keep kube-openapi `v0.0.0-20260821135717-be32def86098`, the latest compatible baseline.
 
-For the docs site, use the Node version pinned in `.github/workflows/pages.yml`. Update direct npm dependencies to their latest stable releases and refresh the lockfile within upstream dependency ranges. Keep required older transitive versions, such as Babel 7 for magicast and p-queue 9 for Astro; do not force incompatible majors with overrides. Exclude prereleases even when a registry's `latest` tag points to one.
+For the docs site, use the Node version pinned in `.github/workflows/pages.yml`. Update direct npm dependencies to their latest stable releases and refresh the lockfile within upstream dependency ranges. Keep required older transitive versions, such as Babel 7 for magicast; do not force incompatible majors with overrides. Exclude prereleases even when a registry's `latest` tag points to one.
 
 ```sh
 make test-fast   # unit tests without envtest
