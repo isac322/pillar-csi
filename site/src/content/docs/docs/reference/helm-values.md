@@ -311,7 +311,7 @@ csi-attacher image repository.
 
 ### <code>controller.<wbr>sidecars.<wbr>attacher.<wbr>image.<wbr>tag</code>
 
-Type: `string`. Default: `"v4.13.0"`
+Type: `string`. Default: `"v4.13.1"`
 
 csi-attacher image tag.
 
@@ -346,7 +346,7 @@ livenessprobe image repository.
 
 ### <code>controller.<wbr>sidecars.<wbr>livenessProbe.<wbr>image.<wbr>tag</code>
 
-Type: `string`. Default: `"v2.20.0"`
+Type: `string`. Default: `"v2.20.1"`
 
 livenessprobe image tag (shared with node liveness sidecar).
 
@@ -387,7 +387,7 @@ csi-provisioner image repository.
 
 ### <code>controller.<wbr>sidecars.<wbr>provisioner.<wbr>image.<wbr>tag</code>
 
-Type: `string`. Default: `"v6.4.0"`
+Type: `string`. Default: `"v6.4.1"`
 
 csi-provisioner image tag.
 
@@ -428,7 +428,7 @@ csi-resizer image repository.
 
 ### <code>controller.<wbr>sidecars.<wbr>resizer.<wbr>image.<wbr>tag</code>
 
-Type: `string`. Default: `"v2.3.0"`
+Type: `string`. Default: `"v2.3.1"`
 
 csi-resizer image tag.
 
@@ -928,7 +928,7 @@ livenessprobe image repository (can differ from controller's).
 
 ### <code>node.<wbr>sidecars.<wbr>livenessProbe.<wbr>image.<wbr>tag</code>
 
-Type: `string`. Default: `"v2.20.0"`
+Type: `string`. Default: `"v2.20.1"`
 
 livenessprobe image tag.
 
@@ -969,7 +969,7 @@ csi-node-driver-registrar image repository.
 
 ### <code>node.<wbr>sidecars.<wbr>nodeDriverRegistrar.<wbr>image.<wbr>tag</code>
 
-Type: `string`. Default: `"v2.18.0"`
+Type: `string`. Default: `"v2.18.1"`
 
 csi-node-driver-registrar image tag.
 
@@ -1119,4 +1119,3 @@ Enable admission validation and defaulting webhooks.
 Type: `int`. Default: `9443`
 
 HTTPS port served by controller-runtime inside the controller Pod.
-

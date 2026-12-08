@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1.28
+# syntax=docker/dockerfile:1.29
 
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.4
 # Official Go images publish Alpine branch tags, not Alpine patch tags.
 ARG ALPINE_VERSION=3.24
 ARG KIND_VERSION=v0.33.0
@@ -34,10 +34,10 @@ RUN go build -trimpath -o /kind ./cmd/kind
 
 FROM golang:${GO_VERSION}-alpine${ALPINE_VERSION} AS go
 
-FROM docker:29.9.2-dind
+FROM docker:29.10.1-dind
 
-ARG KUBERNETES_VERSION=v1.37.1
-ARG HELM_VERSION=v4.3.1
+ARG KUBERNETES_VERSION=v1.37.3
+ARG HELM_VERSION=v4.3.3
 ARG TARGETARCH
 
 RUN set -eux; \
