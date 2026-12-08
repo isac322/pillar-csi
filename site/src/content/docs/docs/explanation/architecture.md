@@ -66,8 +66,8 @@ Each image carries the tools its component runs, so hosts do not need user-space
 | Image | Base | Tools inside |
 | --- | --- | --- |
 | `ghcr.io/isac322/pillar-csi/controller` | distroless static | the controller binary only |
-| `ghcr.io/isac322/pillar-csi/agent` | Alpine 3.24 | OpenZFS 2.4 userland (`zfs`, `zpool`), `lvm2`, and supervised NFS export helpers |
-| `ghcr.io/isac322/pillar-csi/node` | Alpine 3.24 | `util-linux`, `e2fsprogs`, `xfsprogs`, and bundled NFS mount utilities |
+| `ghcr.io/isac322/pillar-csi/agent` | Alpine 3.25 | OpenZFS 2.4 userland (`zfs`, `zpool`), `lvm2`, and supervised NFS export helpers |
+| `ghcr.io/isac322/pillar-csi/node` | Alpine 3.25 | `util-linux`, `e2fsprogs`, `xfsprogs`, and bundled NFS mount utilities |
 
 The images have no package manager. They do not use `nvme-cli`, `nvmetcli`, `targetcli`, `iscsiadm`, `iscsid` or SSH. Hosts still provide kernel support and storage; container-bundled utilities do not install host packages.
 

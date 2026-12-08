@@ -10,15 +10,15 @@ readonly external_agent_image="pillar-csi/external-agent:${image_tag}"
 readonly workload_base_image="busybox:1.38.0"
 readonly kind_node_image="kindest/node:v1.37.0"
 readonly -a sidecar_images=(
-  "registry.k8s.io/sig-storage/csi-provisioner:v6.4.0"
-  "registry.k8s.io/sig-storage/csi-attacher:v4.13.0"
-  "registry.k8s.io/sig-storage/csi-resizer:v2.3.0"
-  "registry.k8s.io/sig-storage/livenessprobe:v2.20.0"
-  "registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.0"
+  "registry.k8s.io/sig-storage/csi-provisioner:v6.4.1"
+  "registry.k8s.io/sig-storage/csi-attacher:v4.13.1"
+  "registry.k8s.io/sig-storage/csi-resizer:v2.3.1"
+  "registry.k8s.io/sig-storage/livenessprobe:v2.20.1"
+  "registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.1"
 )
 readonly -a build_base_images=(
-  "golang:1.27.3-alpine3.24"
-  "alpine:3.24.3"
+  "golang:1.27.4-alpine3.24"
+  "alpine:3.25.0"
   "gcr.io/distroless/static:nonroot"
 )
 readonly vg_name="pillar-e2e-vg"
