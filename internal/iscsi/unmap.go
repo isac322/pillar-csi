@@ -48,9 +48,10 @@ const (
 	minAtomicDiscardKernelMajor = 6
 	minAtomicDiscardKernelMinor = 11
 
-	provisioningModeDisabled = "disabled"
-	provisioningModeUnmap    = "unmap"
-	minLogicalBlockSize      = 512
+	provisioningModeDisabled    = "disabled"
+	provisioningModeWriteSame16 = "writesame_16"
+	provisioningModeUnmap       = "unmap"
+	minLogicalBlockSize         = 512
 )
 
 func parseASCIIDigits(s string) (int, bool) {
@@ -296,7 +297,7 @@ func readShortVPDUnmapSpec(f sysfs, d lunDevice) (shortVPDUnmapSpec, bool, error
 		return shortVPDUnmapSpec{}, false, fmt.Errorf("read %s: %w", provModePath, err)
 	}
 	alreadyUnmap := mode == provisioningModeUnmap
-	if mode != provisioningModeDisabled && !alreadyUnmap {
+	if mode != provisioningModeDisabled && mode != provisioningModeWriteSame16 && !alreadyUnmap {
 		return shortVPDUnmapSpec{}, false, nil
 	}
 

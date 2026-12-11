@@ -652,7 +652,7 @@ func (f *fakeDevNodes) claimExclusive(_ string) (release func() error, busy bool
 		f.mu.Unlock()
 		return nil, false, claimErr
 	}
-	if f.busy {
+	if f.busy || f.activeClaims > 0 {
 		f.mu.Unlock()
 		return nil, true, nil
 	}

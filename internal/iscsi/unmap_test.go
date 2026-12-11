@@ -538,10 +538,12 @@ type simKernelDiscardQueue struct {
 	lbs               uint64
 	granularity       uint64
 	preserveUserLimit bool
+	legacyWS16        bool
 
 	hwMaxBytes   uint64
 	userMaxBytes uint64
 	maxObserved  uint64
+	rescanWrites int
 }
 
 func newSimKernelDiscardQueue(t *testing.T, fix sysfsUnmapFixture, preserveUserLimit bool) *simKernelDiscardQueue {
@@ -552,8 +554,13 @@ func newSimKernelDiscardQueue(t *testing.T, fix sysfsUnmapFixture, preserveUserL
 		lbs:               512,
 		granularity:       4096,
 		preserveUserLimit: preserveUserLimit,
+		legacyWS16:        !preserveUserLimit,
 	}
-	q.writeDisabledState()
+	if q.legacyWS16 {
+		q.writeLegacyWS16State()
+	} else {
+		q.writeDisabledState()
+	}
 	return q
 }
 
@@ -568,6 +575,13 @@ func (q *simKernelDiscardQueue) writeDisabledState() {
 	writeFile(q.t, q.fix.discardMaxPath, "0\n")
 	writeFile(q.t, q.fix.discardMaxHWPath, "0\n")
 	writeFile(q.t, q.fix.granularityPath, "0\n")
+}
+
+func (q *simKernelDiscardQueue) writeLegacyWS16State() {
+	q.t.Helper()
+	q.hwMaxBytes = q.hwUnmapLimit()
+	q.userMaxBytes = 0
+	q.writeState(provisioningModeWriteSame16, q.hwMaxBytes, q.hwMaxBytes, q.granularity)
 }
 
 func (q *simKernelDiscardQueue) writeState(mode string, effective, hw, gran uint64) {
@@ -624,8 +638,13 @@ func (q *simKernelDiscardQueue) handleDiscardMaxWrite(value string) error {
 func (q *simKernelDiscardQueue) hook(path, value string) error {
 	switch path {
 	case q.fix.rescanPath:
+		q.rescanWrites++
 		writeFile(q.t, path, value)
-		q.writeDisabledState()
+		if q.legacyWS16 {
+			q.writeLegacyWS16State()
+		} else {
+			q.writeDisabledState()
+		}
 		return nil
 	case q.fix.provModePath:
 		return q.handleProvModeWrite(value)
@@ -707,7 +726,7 @@ func TestRescanReconcileShortVPDUnmap_Kernel611PreservesClampAtomically(t *testi
 	}
 }
 
-func TestRescanReconcileShortVPDUnmap_Kernel515SkipsNonAtomic(t *testing.T) {
+func TestDeviceForLUNReconcileShortVPDUnmap_Kernel515Writesame16(t *testing.T) {
 	h := newHarness(t)
 	h.kernelRelease = "5.15.0-100-generic"
 	h.start()
@@ -721,37 +740,29 @@ func TestRescanReconcileShortVPDUnmap_Kernel515SkipsNonAtomic(t *testing.T) {
 	q := newSimKernelDiscardQueue(t, fix, false)
 	h.ini.fs.writeHook = q.hook
 
+	if got := readFileT(t, fix.provModePath); got != "writesame_16\n" {
+		t.Fatalf("initial legacy provisioning_mode = %q, want writesame_16\\n", got)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
 		t.Fatalf("DeviceForLUN: %v", devErr)
 	}
+	if h.nodes.claimCalls != 1 {
+		t.Errorf("claimCalls = %d, want 1", h.nodes.claimCalls)
+	}
+	if got := readFileT(t, fix.provModePath); got != "unmap\n" {
+		t.Errorf("after DeviceForLUN provisioning_mode = %q, want unmap\\n", got)
+	}
 	if got := readFileT(t, fix.discardMaxPath); got != "1048576\n" {
-		t.Fatalf("after DeviceForLUN discard_max_bytes = %q, want 1048576\\n", got)
-	}
-
-	// Simulate a non-exclusive raw block consumer (O_EXCL would not fail with
-	// busy=true). Because Linux 5.15 clobbers user discard limits on
-	// provisioning_mode write, Rescan must skip without calling claimExclusive.
-	h.nodes.busy = false
-	q.maxObserved = 0
-	claimsBefore := h.nodes.claimCalls
-	if err := h.ini.Rescan(ctx, testTarget, h.params().Portal); err != nil {
-		t.Fatalf("Rescan: %v", err)
-	}
-	if h.nodes.claimCalls != claimsBefore {
-		t.Errorf("Linux 5.15 Rescan called claimExclusive (%d -> %d)", claimsBefore, h.nodes.claimCalls)
-	}
-	if q.maxObserved != 0 {
-		t.Errorf("Linux 5.15 Rescan exposed discard limit %d, want 0", q.maxObserved)
-	}
-	if got := readFileT(t, fix.provModePath); got != "disabled\n" {
-		t.Errorf("Linux 5.15 Rescan provisioning_mode = %q, want disabled\\n", got)
+		t.Errorf("after DeviceForLUN discard_max_bytes = %q, want 1048576\\n", got)
 	}
 }
 
-func TestRescanReconcileShortVPDUnmap_Kernel515AllowsLargeTargetLimit(t *testing.T) {
+func runKernel515RefusesShortVPDCases(t *testing.T, maxUnmapLBA uint32, wantDiscard string) {
+	t.Helper()
 	h := newHarness(t)
 	h.kernelRelease = "5.15.0-100-generic"
 	h.start()
@@ -761,7 +772,7 @@ func TestRescanReconcileShortVPDUnmap_Kernel515AllowsLargeTargetLimit(t *testing
 	}
 	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
 	fix := setupSysfsUnmapFixture(t, h.root)
-	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, sdMaxWS16Blocks, 1))
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, maxUnmapLBA, 1))
 	q := newSimKernelDiscardQueue(t, fix, false)
 	h.ini.fs.writeHook = q.hook
 
@@ -771,15 +782,133 @@ func TestRescanReconcileShortVPDUnmap_Kernel515AllowsLargeTargetLimit(t *testing
 	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
 		t.Fatalf("DeviceForLUN: %v", devErr)
 	}
-	claimsBefore := h.nodes.claimCalls
-	if err := h.ini.Rescan(ctx, testTarget, h.params().Portal); err != nil {
-		t.Fatalf("Rescan: %v", err)
+	q.maxObserved = 0
+	q.rescanWrites = 0
+
+	rescanErr := h.ini.Rescan(ctx, testTarget, h.params().Portal)
+	if rescanErr == nil || !strings.Contains(rescanErr.Error(), "refuse online rescan") {
+		t.Fatalf("Rescan err = %v, want refuse online rescan", rescanErr)
 	}
-	if h.nodes.claimCalls != claimsBefore {
-		t.Errorf("Rescan called claimExclusive (%d -> %d)", claimsBefore, h.nodes.claimCalls)
+	if q.rescanWrites != 0 {
+		t.Errorf("rescanWrites = %d, want 0 (must refuse before writing rescan=1)", q.rescanWrites)
+	}
+	if q.maxObserved != 0 {
+		t.Errorf("maxObserved = %d, want 0", q.maxObserved)
 	}
 	if got := readFileT(t, fix.provModePath); got != "unmap\n" {
-		t.Errorf("after Rescan provisioning_mode = %q, want unmap\\n", got)
+		t.Errorf("provisioning_mode = %q, want unmap\\n", got)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != wantDiscard {
+		t.Errorf("discard_max_bytes = %q, want %q", got, wantDiscard)
+	}
+}
+
+func TestRescanReconcileShortVPDUnmap_Kernel515RefusesShortVPD(t *testing.T) {
+	t.Run("clamped target limit", func(t *testing.T) {
+		runKernel515RefusesShortVPDCases(t, 2049, "1048576\n")
+	})
+	t.Run("large target limit", func(t *testing.T) {
+		runKernel515RefusesShortVPDCases(t, sdMaxWS16Blocks, "4294966784\n")
+	})
+}
+
+func TestRescanReconcileShortVPDUnmap_Kernel515AllowsFullVPD(t *testing.T) {
+	h := newHarness(t)
+	h.kernelRelease = "5.15.0-100-generic"
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(64, 60, 2049, 1))
+	q := newSimKernelDiscardQueue(t, fix, false)
+	h.ini.fs.writeHook = q.hook
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
+		t.Fatalf("DeviceForLUN: %v", devErr)
+	}
+	q.rescanWrites = 0
+	if err := h.ini.Rescan(ctx, testTarget, h.params().Portal); err != nil {
+		t.Fatalf("Rescan full VPD: %v", err)
+	}
+	if q.rescanWrites != 1 {
+		t.Errorf("rescanWrites = %d, want 1", q.rescanWrites)
+	}
+}
+
+type devForLUNResult struct {
+	path string
+	err  error
+}
+
+func TestDeviceForLUNReconcileShortVPDUnmap_SerializesConcurrentCallers(t *testing.T) {
+	h := newHarness(t)
+	h.kernelRelease = "7.0.0-test"
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 2049, 1))
+	q := newSimKernelDiscardQueue(t, fix, true)
+
+	enteredUnmap := make(chan struct{})
+	releaseClamp := make(chan struct{})
+	h.ini.fs.writeHook = func(path, value string) error {
+		hookErr := q.hook(path, value)
+		if hookErr == nil && path == fix.provModePath && value == provisioningModeUnmap {
+			close(enteredUnmap)
+			<-releaseClamp
+		}
+		return hookErr
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	res1Ch := make(chan devForLUNResult, 1)
+	go func() {
+		p, e := h.ini.DeviceForLUN(ctx, s, 0)
+		res1Ch <- devForLUNResult{path: p, err: e}
+	}()
+
+	<-enteredUnmap
+	res2Ch := make(chan devForLUNResult, 1)
+	go func() {
+		p, e := h.ini.DeviceForLUN(ctx, s, 0)
+		res2Ch <- devForLUNResult{path: p, err: e}
+	}()
+
+	// G2 must block until G1 finishes clamping discard_max_bytes and releasing O_EXCL.
+	select {
+	case r2 := <-res2Ch:
+		close(releaseClamp)
+		t.Fatalf("concurrent DeviceForLUN returned early before clamp finished: %+v", r2)
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	close(releaseClamp)
+	r1 := <-res1Ch
+	r2 := <-res2Ch
+	if r1.err != nil || r2.err != nil {
+		t.Fatalf("DeviceForLUN errors: r1=%v r2=%v", r1.err, r2.err)
+	}
+	wantPath := filepath.Join(h.dev, "sdb")
+	if r1.path != wantPath || r2.path != wantPath {
+		t.Errorf("paths = (%q, %q), want %q", r1.path, r2.path, wantPath)
+	}
+	if h.nodes.claimCalls != 1 {
+		t.Errorf("claimCalls = %d, want 1", h.nodes.claimCalls)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != "1048576\n" {
+		t.Errorf("discard_max_bytes = %q, want 1048576\\n", got)
 	}
 }
 
