@@ -980,6 +980,10 @@ func (i *Initiator) probeDevice(s *Session, lun int, d lunDevice) (path, missing
 	if missing != "" {
 		return "", missing, nil
 	}
+	err = i.reconcileShortVPDUnmap(s.SID, d)
+	if err != nil {
+		return "", "", fmt.Errorf("reconcile UNMAP for LUN %d of session %d (%s): %w", lun, s.SID, d.HCTL, err)
+	}
 	return path, "", nil
 }
 
@@ -1039,6 +1043,11 @@ func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal)
 		err = i.fs.rescanDevice(d.HCTL)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err))
+			continue
+		}
+		err = i.reconcileShortVPDUnmap(int(sid), d)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("reconcile UNMAP for %s (%s) after rescan: %w", targetIQN, d.HCTL, err))
 		}
 	}
 	return errors.Join(errs...) //nolint:wrapcheck // multi-error is already wrapped per item
