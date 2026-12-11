@@ -48,10 +48,9 @@ const (
 	minAtomicDiscardKernelMajor = 6
 	minAtomicDiscardKernelMinor = 11
 
-	provisioningModeDisabled    = "disabled"
-	provisioningModeWriteSame16 = "writesame_16"
-	provisioningModeUnmap       = "unmap"
-	minLogicalBlockSize         = 512
+	provisioningModeDisabled = "disabled"
+	provisioningModeUnmap    = "unmap"
+	minLogicalBlockSize      = 512
 )
 
 func parseASCIIDigits(s string) (int, bool) {
@@ -297,7 +296,7 @@ func readShortVPDUnmapSpec(f sysfs, d lunDevice) (shortVPDUnmapSpec, bool, error
 		return shortVPDUnmapSpec{}, false, fmt.Errorf("read %s: %w", provModePath, err)
 	}
 	alreadyUnmap := mode == provisioningModeUnmap
-	if mode != provisioningModeDisabled && mode != provisioningModeWriteSame16 && !alreadyUnmap {
+	if mode != provisioningModeDisabled && !alreadyUnmap {
 		return shortVPDUnmapSpec{}, false, nil
 	}
 
@@ -489,105 +488,20 @@ func enableAndClampShortVPDUnmap(
 	return nil
 }
 
-func restoreWriteSameBlocks(f sysfs, wsPath string, origWS uint64) error {
-	origStr := strconv.FormatUint(origWS, 10)
-	err := f.writeAttrTrunc(wsPath, origStr)
-	if err != nil {
-		return err
-	}
-	got, err := readUint64Sysfs(wsPath)
-	if err != nil {
-		return fmt.Errorf("verify %s after restore %s: %w", wsPath, origStr, err)
-	}
-	if got != origWS {
-		return fmt.Errorf("verify %s after restore %s: got %d", wsPath, origStr, got)
-	}
-	return nil
-}
-
-func disableProvisioningMode(f sysfs, provModePath string) error {
-	err := f.writeAttrTrunc(provModePath, provisioningModeDisabled)
-	if err != nil {
-		return err
-	}
-	got, err := readTrimmed(provModePath)
-	if err != nil {
-		return fmt.Errorf("verify %s after write %q: %w", provModePath, provisioningModeDisabled, err)
-	}
-	if got != provisioningModeDisabled {
-		return fmt.Errorf("verify %s after write %q: got %q", provModePath, provisioningModeDisabled, got)
-	}
-	return nil
-}
-
-func applyWriteSameBound(f sysfs, wsPath string, origWS uint64, maxUnmapLBA uint32) error {
-	wantStr := strconv.FormatUint(uint64(maxUnmapLBA), 10)
-	err := f.writeAttrTrunc(wsPath, wantStr)
-	if err != nil {
-		return err
-	}
-	gotWS, readErr := readUint64Sysfs(wsPath)
-	if readErr == nil && gotWS > 0 && gotWS <= uint64(maxUnmapLBA) {
-		return nil
-	}
-	rbErr := restoreWriteSameBlocks(f, wsPath, origWS)
-	if readErr != nil {
-		return errors.Join( //nolint:wrapcheck // operands are wrapped/annotated
-			fmt.Errorf("verify %s after write %s: %w", wsPath, wantStr, readErr),
-			rbErr,
-		)
-	}
-	return errors.Join( //nolint:wrapcheck // operands are wrapped/annotated
-		fmt.Errorf("verify %s after write %s: got %d (want 1..%d)", wsPath, wantStr, gotWS, maxUnmapLBA),
-		rbErr,
-	)
-}
-
-// boundLegacyRescanWriteSame clamps scsi_disk/<HCTL>/max_write_same_blocks to
-// <= spec.maxUnmapLBA before a pre-6.11 SCSI rescan invokes
-// sd_config_discard(SD_LBP_WS16), ensuring discard_max_bytes cannot exceed the
-// target limit during rescan.  The returned finish callback disables
-// provisioning_mode and restores max_write_same_blocks.
-func boundLegacyRescanWriteSame(
-	f sysfs, d lunDevice, spec shortVPDUnmapSpec,
-) (finish func(rescanSucceeded bool) error, err error) {
-	wsPath := f.scsiDeviceAttrPath(d.HCTL, "scsi_disk", d.HCTL, "max_write_same_blocks")
-	origWS, err := readUint64Sysfs(wsPath)
-	if err != nil {
-		return nil, err
-	}
-
-	needRestore := origWS == 0 || origWS > uint64(spec.maxUnmapLBA)
-	if needRestore {
-		boundErr := applyWriteSameBound(f, wsPath, origWS, spec.maxUnmapLBA)
-		if boundErr != nil {
-			return nil, boundErr
-		}
-	}
-
-	return func(rescanSucceeded bool) error {
-		var errs []error
-		if rescanSucceeded {
-			disErr := disableProvisioningMode(f, spec.provModePath)
-			if disErr != nil {
-				errs = append(errs, disErr)
-			}
-		}
-		if needRestore {
-			restErr := restoreWriteSameBlocks(f, wsPath, origWS)
-			if restErr != nil {
-				errs = append(errs, restErr)
-			}
-		}
-		return errors.Join(errs...)
-	}, nil
-}
-
 // reconcileShortVPDUnmap enables SCSI UNMAP on a newly attached or rescanned
 // iSCSI disk when the kernel left provisioning_mode disabled solely because the
 // target sent a truncated [44, 64)-byte Block Limits VPD page (0xB0) despite
 // advertising UNMAP in VPD page 0xB2.
+//
+// Only reconcile on Linux >= 6.11, where sd_revalidate_disk() keeps discard
+// disabled instead of switching to SD_LBP_WS16 (commit f874d7210d88) and
+// provisioning_mode_store() commits max_user_discard_sectors atomically under
+// queue freeze (commit 804e498e0496).  Older kernels are left untouched so
+// online expansion (NodeExpandVolume) behaves unchanged.
 func (i *Initiator) reconcileShortVPDUnmap(sid int, d lunDevice, devPath string, opts unmapReconcileOpts) error {
+	if !i.preservesUserDiscardLimit() {
+		return nil
+	}
 	spec, needed, err := readShortVPDUnmapSpec(i.fs, d)
 	if err != nil || !needed {
 		return err
