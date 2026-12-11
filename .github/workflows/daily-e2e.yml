@@ -167,15 +167,24 @@ jobs:
         uses: actions/checkout@v7.0.1
 
       # test/docker-e2e/run.sh loads these from the host's /lib/modules inside
-      # the privileged container; linux-modules-extra ships the NVMe target and
-      # the iSCSI initiator / LIO target modules.
+      # the privileged container. Try loading from the existing host kernel
+      # first and only fall back to linux-modules-extra-$(uname -r) if any
+      # required module is missing (some Ubuntu 26.04 runner kernels ship the
+      # modules without an exact matching APT package).
       - name: Install and load kernel modules
         run: |
-          bash hack/ci-prefer-ubuntu-mirror.sh
-          sudo apt-get update -qq
-          sudo apt-get install -y "linux-modules-extra-$(uname -r)"
-          sudo modprobe -a dm_mod loop nvme_fabrics nvme_tcp nvmet nvmet_tcp
-          sudo modprobe -a iscsi_tcp target_core_mod target_core_iblock iscsi_target_mod
+          load_modules() {
+            local mod
+            for mod in dm_mod loop nvme_fabrics nvme_tcp nvmet nvmet_tcp iscsi_tcp target_core_mod target_core_iblock iscsi_target_mod nfsd; do
+              sudo modprobe "${mod}" || return 1
+            done
+          }
+          if ! load_modules; then
+            bash hack/ci-prefer-ubuntu-mirror.sh
+            sudo apt-get update -qq
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            load_modules
+          fi
           test -d /sys/kernel/config/nvmet
           test -d /sys/kernel/config/target
 
