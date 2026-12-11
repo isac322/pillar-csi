@@ -49,7 +49,7 @@ const iscsiRollbackTimeout = 60 * time.Second
 type ISCSIInitiator interface {
 	Login(ctx context.Context, p iscsi.SessionParams) (*iscsi.Session, error)
 	DeviceForLUN(ctx context.Context, s *iscsi.Session, lun int) (string, error)
-	Rescan(ctx context.Context, targetIQN string, portal iscsi.Portal) error
+	RescanLUN(ctx context.Context, targetIQN string, portal iscsi.Portal, lun int) error
 	Logout(ctx context.Context, targetIQN string, portal iscsi.Portal) error
 	SetLoginParams(targetIQN string, portal iscsi.Portal, loginTimeout time.Duration, chap *iscsi.CHAPCredentials) error
 }
@@ -313,17 +313,20 @@ func (h *ISCSIHandler) Detach(ctx context.Context, state ProtocolState) error {
 	return nil
 }
 
-// Rescan re-reads the capacity of the LUN devices of the session identified
-// by state, so an online resize by ControllerExpandVolume becomes visible to
-// the block layer before the filesystem is grown.
+// Rescan re-reads the capacity of the volume's LUN on the session identified by
+// state, so an online resize by ControllerExpandVolume becomes visible to the
+// block layer before the filesystem is grown.
 func (h *ISCSIHandler) Rescan(ctx context.Context, state ProtocolState) error {
-	targetIQN, portal, err := iscsiStatePortal("Rescan", state)
+	st, portal, err := iscsiStateTarget("Rescan", state)
 	if err != nil {
 		return err
 	}
-	rescanErr := h.initiator.Rescan(ctx, targetIQN, portal)
+	if st.LUN < 0 {
+		return fmt.Errorf("iscsi Rescan: LUN %d of %s at %s must be non-negative", st.LUN, st.TargetIQN, portal)
+	}
+	rescanErr := h.initiator.RescanLUN(ctx, st.TargetIQN, portal, st.LUN)
 	if rescanErr != nil {
-		return fmt.Errorf("iscsi Rescan: rescan %s at %s: %w", targetIQN, portal, rescanErr)
+		return fmt.Errorf("iscsi Rescan: rescan LUN %d of %s at %s: %w", st.LUN, st.TargetIQN, portal, rescanErr)
 	}
 	return nil
 }
@@ -353,25 +356,33 @@ func (h *ISCSIHandler) RestoreSession(state ProtocolState) error {
 	return nil
 }
 
-// iscsiStatePortal extracts the target IQN and portal from an
-// *ISCSIProtocolState for operation op.
-func iscsiStatePortal(op string, state ProtocolState) (string, iscsi.Portal, error) {
+func iscsiStateTarget(op string, state ProtocolState) (*ISCSIProtocolState, iscsi.Portal, error) {
 	st, ok := state.(*ISCSIProtocolState)
 	if !ok || st == nil {
-		return "", iscsi.Portal{}, fmt.Errorf("iscsi %s: unexpected state type %T (want *ISCSIProtocolState)", op, state)
+		return nil, iscsi.Portal{}, fmt.Errorf("iscsi %s: unexpected state type %T (want *ISCSIProtocolState)", op, state)
 	}
 	if st.TargetIQN == "" {
-		return "", iscsi.Portal{}, fmt.Errorf("iscsi %s: state has empty TargetIQN", op)
+		return nil, iscsi.Portal{}, fmt.Errorf("iscsi %s: state has empty TargetIQN", op)
 	}
 	port, err := strconv.Atoi(st.Port)
 	if err != nil || port < 1 || port > 65535 {
-		return "", iscsi.Portal{}, fmt.Errorf("iscsi %s: state of target %s has invalid port %q",
+		return nil, iscsi.Portal{}, fmt.Errorf("iscsi %s: state of target %s has invalid port %q",
 			op, st.TargetIQN, st.Port)
 	}
 	if st.Address == "" {
-		return "", iscsi.Portal{}, fmt.Errorf("iscsi %s: state of target %s has empty address", op, st.TargetIQN)
+		return nil, iscsi.Portal{}, fmt.Errorf("iscsi %s: state of target %s has empty address", op, st.TargetIQN)
 	}
-	return st.TargetIQN, iscsi.Portal{Address: st.Address, Port: port}, nil
+	return st, iscsi.Portal{Address: st.Address, Port: port}, nil
+}
+
+// iscsiStatePortal extracts the target IQN and portal from an
+// *ISCSIProtocolState for operation op.
+func iscsiStatePortal(op string, state ProtocolState) (string, iscsi.Portal, error) {
+	st, portal, err := iscsiStateTarget(op, state)
+	if err != nil {
+		return "", iscsi.Portal{}, err
+	}
+	return st.TargetIQN, portal, nil
 }
 
 // missingHandlerHint explains why no ProtocolHandler is registered for a

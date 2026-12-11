@@ -39,6 +39,11 @@ const (
 	testTargetIQN    = "iqn.2026-01.com.bhyoo.pillar-csi:storage-1.tank.pvc-iscsi"
 )
 
+type recordedISCSIRescan struct {
+	portal iscsi.Portal
+	lun    int
+}
+
 // fakeISCSIInitiator records calls and models a single initiator's session
 // table so Login/Logout idempotency is observable.
 type fakeISCSIInitiator struct {
@@ -48,7 +53,7 @@ type fakeISCSIInitiator struct {
 
 	logins        []iscsi.SessionParams
 	luns          []int
-	rescans       []iscsi.Portal
+	rescans       []recordedISCSIRescan
 	logouts       []iscsi.Portal
 	sessions      map[string]*iscsi.Session
 	loginTimeouts map[string]time.Duration          // SetLoginParams timeouts by target@portal
@@ -83,8 +88,8 @@ func (f *fakeISCSIInitiator) DeviceForLUN(_ context.Context, _ *iscsi.Session, l
 	return f.device, f.deviceErr
 }
 
-func (f *fakeISCSIInitiator) Rescan(_ context.Context, targetIQN string, portal iscsi.Portal) error {
-	f.rescans = append(f.rescans, portal)
+func (f *fakeISCSIInitiator) RescanLUN(_ context.Context, targetIQN string, portal iscsi.Portal, lun int) error {
+	f.rescans = append(f.rescans, recordedISCSIRescan{portal: portal, lun: lun})
 	if targetIQN == "" {
 		return errors.New("empty target")
 	}
@@ -334,12 +339,18 @@ func TestISCSIHandler_Rescan(t *testing.T) {
 	ini := newFakeISCSIInitiator()
 	h := NewISCSIHandler(ini, testInitiatorIQN)
 
-	st := &ISCSIProtocolState{TargetIQN: testTargetIQN, Address: "fd00::10", Port: "3260"}
+	st := &ISCSIProtocolState{TargetIQN: testTargetIQN, Address: "fd00::10", Port: "3260", LUN: 2}
 	if err := h.Rescan(context.Background(), st); err != nil {
 		t.Fatalf("Rescan: %v", err)
 	}
-	if want := (iscsi.Portal{Address: "fd00::10", Port: 3260}); len(ini.rescans) != 1 || ini.rescans[0] != want {
-		t.Errorf("Rescan portals = %v, want [%v]", ini.rescans, want)
+	want := recordedISCSIRescan{portal: iscsi.Portal{Address: "fd00::10", Port: 3260}, lun: 2}
+	if len(ini.rescans) != 1 || ini.rescans[0] != want {
+		t.Errorf("Rescan calls = %v, want [%v]", ini.rescans, want)
+	}
+
+	neg := &ISCSIProtocolState{TargetIQN: testTargetIQN, Address: "fd00::10", Port: "3260", LUN: -1}
+	if err := h.Rescan(context.Background(), neg); err == nil {
+		t.Errorf("Rescan with negative LUN expected error, got nil")
 	}
 
 	ini.rescanErr = errors.New("write rescan: permission denied")
@@ -558,8 +569,9 @@ func TestNodeExpandVolume_ISCSIRescansBeforeResize(t *testing.T) {
 		if _, err := env.srv.NodeExpandVolume(context.Background(), req); err != nil {
 			t.Fatalf("block=%v: NodeExpandVolume: %v", block, err)
 		}
-		if want := (iscsi.Portal{Address: "10.0.0.3", Port: 3260}); len(ini.rescans) != 1 || ini.rescans[0] != want {
-			t.Errorf("block=%v: rescans = %v, want [%v]", block, ini.rescans, want)
+		wantRescan := recordedISCSIRescan{portal: iscsi.Portal{Address: "10.0.0.3", Port: 3260}, lun: 0}
+		if len(ini.rescans) != 1 || ini.rescans[0] != wantRescan {
+			t.Errorf("block=%v: rescans = %v, want [%v]", block, ini.rescans, wantRescan)
 		}
 		if wantResize := map[bool]int{false: 1, true: 0}[block]; resizer.called != wantResize {
 			t.Errorf("block=%v: ResizeFS called %d times, want %d", block, resizer.called, wantResize)

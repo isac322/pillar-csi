@@ -1070,26 +1070,34 @@ func (i *Initiator) ensureDevNode(sid int, d lunDevice) (string, error) {
 	return path, nil
 }
 
-// Rescan re-reads the capacity of every LUN of the session.
-func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal) error {
+func (i *Initiator) rescanSessionLUNs(targetIQN string, portal Portal) (uint32, []lunDevice, error) {
 	err := i.running()
 	if err != nil {
-		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
 	}
 	s, err := i.lookup(sessionKey{target: targetIQN, portal: portal.normalized()})
 	if err != nil {
-		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
 	}
 	if s == nil {
-		return fmt.Errorf("rescan target %s at %s: no iSCSI session", targetIQN, portal)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: no iSCSI session", targetIQN, portal)
 	}
 	sid, _, _ := i.ids(s)
 	devs, err := i.fs.sessionLUNs(int(sid))
 	if err != nil {
-		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
 	}
 	if len(devs) == 0 {
-		return fmt.Errorf("rescan target %s at %s: session %d has no SCSI devices", targetIQN, portal, sid)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: session %d has no SCSI devices", targetIQN, portal, sid)
+	}
+	return sid, devs, nil
+}
+
+// Rescan re-reads the capacity of every LUN of the session.
+func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal) error {
+	sid, devs, err := i.rescanSessionLUNs(targetIQN, portal)
+	if err != nil {
+		return err
 	}
 	var errs []error
 	for _, d := range devs {
@@ -1105,6 +1113,29 @@ func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal)
 	return errors.Join(errs...) //nolint:wrapcheck // multi-error is already wrapped per item
 }
 
+// RescanLUN re-reads the capacity of a single LUN on the session so expanding
+// one volume does not fail because of or mutate an unrelated LUN.
+func (i *Initiator) RescanLUN(ctx context.Context, targetIQN string, portal Portal, lun int) error {
+	if lun < 0 {
+		return fmt.Errorf("rescan LUN %d of target %s at %s: negative LUN", lun, targetIQN, portal)
+	}
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
+		return fmt.Errorf("rescan LUN %d of target %s at %s: %w", lun, targetIQN, portal, ctxErr)
+	}
+	sid, devs, err := i.rescanSessionLUNs(targetIQN, portal)
+	if err != nil {
+		return err
+	}
+	for _, d := range devs {
+		if d.LUN == lun {
+			return i.rescanLUN(ctx, sid, targetIQN, portal, d)
+		}
+	}
+	return fmt.Errorf("rescan LUN %d of target %s at %s: session %d has no SCSI device for LUN %d",
+		lun, targetIQN, portal, sid, lun)
+}
+
 func (i *Initiator) rescanLUN(
 	ctx context.Context, sid uint32, targetIQN string, portal Portal, d lunDevice,
 ) error {
@@ -1116,17 +1147,18 @@ func (i *Initiator) rescanLUN(
 
 	// On Linux < 6.11 (before commit f874d7210d88), sd_revalidate_disk() calls
 	// sd_config_discard(SD_LBP_WS16) during rescan and resets discard_max_bytes
-	// before userspace can react. Refuse rescanning truncated-VPD disks on
-	// those kernels before writing rescan=1.
+	// before userspace can react. When max_unmap_lba < sdMaxWS16Blocks, the
+	// kernel default exceeds the target limit, so refuse rescan before writing
+	// rescan=1; targets with max_unmap_lba >= sdMaxWS16Blocks remain safe.
 	preSpec, shortVPD, specErr := readShortVPDUnmapSpec(i.fs, d)
 	if specErr != nil {
 		return fmt.Errorf("check UNMAP spec before rescan of %s (%s): %w", targetIQN, d.HCTL, specErr)
 	}
-	if shortVPD && !i.preservesUserDiscardLimit() {
+	if shortVPD && !i.preservesUserDiscardLimit() && preSpec.maxUnmapLBA < sdMaxWS16Blocks {
 		return fmt.Errorf(
 			"refuse online rescan of %s (%s): target exposes truncated %d-byte Block Limits VPD page (0xB0) "+
-				"and initiator kernel < 6.11 resets discard to %s without preserving discard_max_bytes",
-			targetIQN, d.HCTL, preSpec.vpdLen, provisioningModeWriteSame16,
+				"with max_unmap_lba=%d < %d and initiator kernel < 6.11 resets discard to %s without preserving discard_max_bytes",
+			targetIQN, d.HCTL, preSpec.vpdLen, preSpec.maxUnmapLBA, sdMaxWS16Blocks, provisioningModeWriteSame16,
 		)
 	}
 
