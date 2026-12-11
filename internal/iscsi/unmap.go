@@ -48,9 +48,10 @@ const (
 	minAtomicDiscardKernelMajor = 6
 	minAtomicDiscardKernelMinor = 11
 
-	provisioningModeDisabled = "disabled"
-	provisioningModeUnmap    = "unmap"
-	minLogicalBlockSize      = 512
+	provisioningModeDisabled    = "disabled"
+	provisioningModeWriteSame16 = "writesame_16"
+	provisioningModeUnmap       = "unmap"
+	minLogicalBlockSize         = 512
 )
 
 func parseASCIIDigits(s string) (int, bool) {
@@ -105,15 +106,19 @@ func kernelPreservesUserDiscardLimit(release string) bool {
 		(major == minAtomicDiscardKernelMajor && minor >= minAtomicDiscardKernelMinor)
 }
 
-func (i *Initiator) preservesUserDiscardLimit() bool {
+func (i *Initiator) kernelRelease() string {
 	if i.deps.kernelRelease == nil {
-		return false
+		return ""
 	}
 	rel, err := i.deps.kernelRelease()
 	if err != nil {
-		return false
+		return ""
 	}
-	return kernelPreservesUserDiscardLimit(rel)
+	return rel
+}
+
+func (i *Initiator) preservesUserDiscardLimit() bool {
+	return kernelPreservesUserDiscardLimit(i.kernelRelease())
 }
 
 // vpdPageB2SupportsUnmap reports whether raw Logical Block Provisioning VPD page
@@ -296,7 +301,7 @@ func readShortVPDUnmapSpec(f sysfs, d lunDevice) (shortVPDUnmapSpec, bool, error
 		return shortVPDUnmapSpec{}, false, fmt.Errorf("read %s: %w", provModePath, err)
 	}
 	alreadyUnmap := mode == provisioningModeUnmap
-	if mode != provisioningModeDisabled && !alreadyUnmap {
+	if mode != provisioningModeDisabled && mode != provisioningModeWriteSame16 && !alreadyUnmap {
 		return shortVPDUnmapSpec{}, false, nil
 	}
 
@@ -427,10 +432,14 @@ func acquireUnmapClaim(
 	// kernel default never exceeds it), or Linux >= 6.11 preserves an active
 	// user discard clamp atomically under queue freeze across provisioning_mode
 	// restoration.
+	preservesLimit := i.preservesUserDiscardLimit()
 	atomicSafe := spec.maxUnmapLBA >= sdMaxWS16Blocks ||
-		(i.preservesUserDiscardLimit() && opts.pre.hasActiveUserClamp(spec.targetMaxBytes()))
+		(preservesLimit && opts.pre.hasActiveUserClamp(spec.targetMaxBytes()))
 	if atomicSafe {
 		return nil, "", nil
+	}
+	if !preservesLimit {
+		return nil, "initiator kernel < 6.11 cannot preserve discard clamp atomically across online rescan", nil
 	}
 	// Path 3 (already exposed / non-atomic): rescan, adopted sessions, or
 	// previously returned LUNs may have an active raw-block consumer using a
@@ -461,7 +470,9 @@ func enableAndClampShortVPDUnmap(
 	if skipReason != "" {
 		i.log.Info("skipping iSCSI UNMAP reconciliation to avoid an uncapped discard window",
 			"reason", skipReason, "sid", sid, "hctl", d.HCTL, "block", d.Block,
-			"dev_path", devPath, "max_unmap_lba", spec.maxUnmapLBA, "unexposed", opts.unexposed)
+			"dev_path", devPath, "max_unmap_lba", spec.maxUnmapLBA,
+			"sd_max_ws16_blocks", sdMaxWS16Blocks, "kernel_release", i.kernelRelease(),
+			"unexposed", opts.unexposed)
 		return nil
 	}
 
@@ -489,19 +500,17 @@ func enableAndClampShortVPDUnmap(
 }
 
 // reconcileShortVPDUnmap enables SCSI UNMAP on a newly attached or rescanned
-// iSCSI disk when the kernel left provisioning_mode disabled solely because the
-// target sent a truncated [44, 64)-byte Block Limits VPD page (0xB0) despite
-// advertising UNMAP in VPD page 0xB2.
+// iSCSI disk when the kernel left provisioning_mode disabled or writesame_16
+// solely because the target sent a truncated [44, 64)-byte Block Limits VPD
+// page (0xB0) despite advertising UNMAP in VPD page 0xB2.
 //
-// Only reconcile on Linux >= 6.11, where sd_revalidate_disk() keeps discard
-// disabled instead of switching to SD_LBP_WS16 (commit f874d7210d88) and
-// provisioning_mode_store() commits max_user_discard_sectors atomically under
-// queue freeze (commit 804e498e0496).  Older kernels are left untouched so
-// online expansion (NodeExpandVolume) behaves unchanged.
+// When max_unmap_lba >= sdMaxWS16Blocks, switching to unmap never exceeds the
+// target's limit and is atomic-safe across both initial attach and online
+// rescan on all kernels. For smaller limits, only Linux >= 6.11 preserves
+// max_user_discard_sectors atomically across rescan; older kernels skip
+// reconciliation so online expansion (NodeExpandVolume) cannot open an uncapped
+// discard window.
 func (i *Initiator) reconcileShortVPDUnmap(sid int, d lunDevice, devPath string, opts unmapReconcileOpts) error {
-	if !i.preservesUserDiscardLimit() {
-		return nil
-	}
 	spec, needed, err := readShortVPDUnmapSpec(i.fs, d)
 	if err != nil || !needed {
 		return err

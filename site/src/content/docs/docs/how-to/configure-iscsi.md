@@ -41,6 +41,8 @@ The agent exports one iSCSI target per volume. Its IQN is `iqn.2026-01.com.bhyoo
 
 The target advertises thin provisioning (SCSI UNMAP) when the zvol or logical volume supports discard, so the worker's disk accepts discards. Freed space goes back to the pool when the node discards it; pillar-node trims staged filesystem volumes weekly by default, see [Reclaiming freed space](/docs/how-to/volume-overrides/#reclaiming-freed-space). If the backing device does not support discard, the volume is still exported without UNMAP, and the agent logs `iSCSI export without thin provisioning` with the volume and device.
 
+Storage nodes running Linux 6.19 through 7.0.0 before upstream commit `aa4c3f7f1c68` emit a truncated 44-byte Block Limits VPD page (`0xB0`) for backing devices without atomic writes. pillar-node automatically enables SCSI UNMAP and clamps `discard_max_bytes` on any worker kernel when the target's `MAXIMUM UNMAP LBA COUNT` is at least `8388607` blocks, and on workers running Linux 6.11 or later for smaller limits. On worker kernels older than Linux 6.11 paired with an affected storage node whose target limit is below `8388607` blocks, pillar-node skips UNMAP reconciliation so online volume expansion cannot open an uncapped discard window; upgrade either the storage node kernel past `aa4c3f7f1c68` or the worker kernel to Linux 6.11 or later to reclaim space over UNMAP.
+
 ## Fields
 
 | Field | Side | Default | Allowed | Per binding or per volume |

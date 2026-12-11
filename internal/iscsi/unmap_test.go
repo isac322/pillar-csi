@@ -779,6 +779,71 @@ func TestShortVPDUnmap_NoOpAndRescanSucceedsOnPre611Kernel(t *testing.T) {
 	}
 }
 
+func assertPre611AtomicUnmapState(
+	t *testing.T, phase string, h *harness, fix sysfsUnmapFixture, q *simKernelDiscardQueue,
+) {
+	t.Helper()
+	if h.nodes.claimCalls != 0 {
+		t.Errorf("%s called claimExclusive %d times, want 0", phase, h.nodes.claimCalls)
+	}
+	if got := readFileT(t, fix.provModePath); got != "unmap\n" {
+		t.Errorf("after %s provisioning_mode = %q, want unmap\\n", phase, got)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != "4294966784\n" {
+		t.Errorf("after %s discard_max_bytes = %q, want 4294966784\\n", phase, got)
+	}
+	if q.maxObserved > 4294966784 {
+		t.Errorf("%s observed uncapped discard %d > 4294966784", phase, q.maxObserved)
+	}
+}
+
+func runPre611AtomicUnmapCase(t *testing.T, legacyWS16 bool, maxUnmapLBA uint32) {
+	t.Helper()
+	h := newHarness(t)
+	h.kernelRelease = "5.15.0-100-generic"
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, maxUnmapLBA, 1))
+	q := newSimKernelDiscardQueue(t, fix, false)
+	if !legacyWS16 {
+		q.legacyWS16 = false
+		q.writeDisabledState()
+	}
+	h.ini.fs.writeHook = q.hook
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
+		t.Fatalf("DeviceForLUN: %v", devErr)
+	}
+	assertPre611AtomicUnmapState(t, "pre-6.11 DeviceForLUN", h, fix, q)
+
+	q.rescanWrites = 0
+	q.maxObserved = 0
+	if rescanErr := h.ini.RescanLUN(ctx, testTarget, h.params().Portal, 0); rescanErr != nil {
+		t.Fatalf("RescanLUN: %v", rescanErr)
+	}
+	if q.rescanWrites != 1 {
+		t.Errorf("rescanWrites = %d, want 1", q.rescanWrites)
+	}
+	assertPre611AtomicUnmapState(t, "pre-6.11 RescanLUN", h, fix, q)
+}
+
+func TestShortVPDUnmap_ReconcilesAtomicLimitOnPre611Kernel(t *testing.T) {
+	t.Run("writesame_16", func(t *testing.T) {
+		runPre611AtomicUnmapCase(t, true, sdMaxWS16Blocks)
+	})
+	t.Run("disabled", func(t *testing.T) {
+		runPre611AtomicUnmapCase(t, false, sdMaxWS16Blocks+1)
+	})
+}
+
 func TestRescanLUN_TargetsOnlyRequestedLUN(t *testing.T) {
 	h := newHarness(t)
 	h.kernelRelease = "7.0.0-1020-azure"
