@@ -56,6 +56,7 @@ type sysfsUnmapFixture struct {
 	devPath          string
 	rescanPath       string
 	provModePath     string
+	maxWSBlocksPath  string
 	pgb2Path         string
 	pgb0Path         string
 	lbsPath          string
@@ -88,6 +89,7 @@ func setupSysfsUnmapFixtureForLUN(
 		devPath:          filepath.Join(root, "dev", block),
 		rescanPath:       filepath.Join(devDir, "rescan"),
 		provModePath:     filepath.Join(devDir, "scsi_disk", hctl, "provisioning_mode"),
+		maxWSBlocksPath:  filepath.Join(devDir, "scsi_disk", hctl, "max_write_same_blocks"),
 		pgb2Path:         filepath.Join(devDir, "vpd_pgb2"),
 		pgb0Path:         filepath.Join(devDir, "vpd_pgb0"),
 		lbsPath:          filepath.Join(devDir, "block", block, "queue", "logical_block_size"),
@@ -96,6 +98,7 @@ func setupSysfsUnmapFixtureForLUN(
 		discardMaxHWPath: filepath.Join(devDir, "block", block, "queue", "discard_max_hw_bytes"),
 	}
 	writeFile(t, fix.provModePath, "disabled\n")
+	writeFile(t, fix.maxWSBlocksPath, "0\n")
 	writeBytes(t, fix.pgb2Path, makeVPDPageB2(true))
 	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 8388607, 1))
 	writeFile(t, fix.lbsPath, "512\n")
@@ -546,9 +549,11 @@ type simKernelDiscardQueue struct {
 	granularity       uint64
 	preserveUserLimit bool
 	legacyWS16        bool
+	wsSupported       bool
 
 	hwMaxBytes   uint64
 	userMaxBytes uint64
+	maxWSBlocks  uint64
 	maxObserved  uint64
 	rescanWrites int
 }
@@ -562,6 +567,7 @@ func newSimKernelDiscardQueue(t *testing.T, fix sysfsUnmapFixture, preserveUserL
 		granularity:       4096,
 		preserveUserLimit: preserveUserLimit,
 		legacyWS16:        !preserveUserLimit,
+		wsSupported:       true,
 	}
 	if q.legacyWS16 {
 		q.writeLegacyWS16State()
@@ -586,7 +592,11 @@ func (q *simKernelDiscardQueue) writeDisabledState() {
 
 func (q *simKernelDiscardQueue) writeLegacyWS16State() {
 	q.t.Helper()
-	q.hwMaxBytes = q.hwUnmapLimit()
+	maxBlocks := q.maxWSBlocks
+	if maxBlocks == 0 || maxBlocks > sdMaxWS16Blocks {
+		maxBlocks = sdMaxWS16Blocks
+	}
+	q.hwMaxBytes = maxBlocks * q.lbs
 	q.userMaxBytes = 0
 	q.writeState(provisioningModeWriteSame16, q.hwMaxBytes, q.hwMaxBytes, q.granularity)
 }
@@ -642,8 +652,27 @@ func (q *simKernelDiscardQueue) handleDiscardMaxWrite(value string) error {
 	return nil
 }
 
+func (q *simKernelDiscardQueue) handleMaxWSBlocksWrite(value string) error {
+	val, err := strconv.ParseUint(value, 10, 64)
+	if err != nil {
+		return syscall.EINVAL
+	}
+	switch {
+	case val == 0 || !q.wsSupported:
+		q.maxWSBlocks = 0
+	case val <= sdMaxWS16Blocks:
+		step := max(q.granularity/q.lbs, 1)
+		q.maxWSBlocks = val - (val % step)
+	}
+	writeFile(q.t, q.fix.maxWSBlocksPath, strconv.FormatUint(q.maxWSBlocks, 10)+"\n")
+	return nil
+}
+
 func (q *simKernelDiscardQueue) handles(path string) bool {
-	return path == q.fix.rescanPath || path == q.fix.provModePath || path == q.fix.discardMaxPath
+	return path == q.fix.rescanPath ||
+		path == q.fix.provModePath ||
+		path == q.fix.maxWSBlocksPath ||
+		path == q.fix.discardMaxPath
 }
 
 func (q *simKernelDiscardQueue) hook(path, value string) error {
@@ -659,6 +688,8 @@ func (q *simKernelDiscardQueue) hook(path, value string) error {
 		return nil
 	case q.fix.provModePath:
 		return q.handleProvModeWrite(value)
+	case q.fix.maxWSBlocksPath:
+		return q.handleMaxWSBlocksWrite(value)
 	case q.fix.discardMaxPath:
 		return q.handleDiscardMaxWrite(value)
 	default:
@@ -772,7 +803,7 @@ func TestDeviceForLUNReconcileShortVPDUnmap_Kernel515Writesame16(t *testing.T) {
 	}
 }
 
-func TestRescanReconcileShortVPDUnmap_Kernel515RefusesShortVPD(t *testing.T) {
+func TestRescanReconcileShortVPDUnmap_Kernel515BoundedRescan(t *testing.T) {
 	h := newHarness(t)
 	h.kernelRelease = "5.15.0-100-generic"
 	h.start()
@@ -784,6 +815,50 @@ func TestRescanReconcileShortVPDUnmap_Kernel515RefusesShortVPD(t *testing.T) {
 	fix := setupSysfsUnmapFixture(t, h.root)
 	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 2049, 1))
 	q := newSimKernelDiscardQueue(t, fix, false)
+	h.ini.fs.writeHook = q.hook
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
+		t.Fatalf("DeviceForLUN: %v", devErr)
+	}
+	q.maxObserved = 0
+	q.rescanWrites = 0
+
+	if rescanErr := h.ini.RescanLUN(ctx, testTarget, h.params().Portal, 0); rescanErr != nil {
+		t.Fatalf("RescanLUN bounded legacy rescan failed: %v", rescanErr)
+	}
+	if q.rescanWrites != 1 {
+		t.Errorf("rescanWrites = %d, want 1", q.rescanWrites)
+	}
+	if q.maxObserved > 1048576 {
+		t.Errorf("bounded legacy rescan exposed discard limit %d > 1048576", q.maxObserved)
+	}
+	if got := readFileT(t, fix.provModePath); got != "disabled\n" {
+		t.Errorf("after bounded legacy rescan provisioning_mode = %q, want disabled\\n", got)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != "0\n" {
+		t.Errorf("after bounded legacy rescan discard_max_bytes = %q, want 0\\n", got)
+	}
+	if got := readFileT(t, fix.maxWSBlocksPath); got != "0\n" {
+		t.Errorf("restored max_write_same_blocks = %q, want 0\\n", got)
+	}
+}
+
+func TestRescanReconcileShortVPDUnmap_Kernel515RefusesUnboundedWS(t *testing.T) {
+	h := newHarness(t)
+	h.kernelRelease = "5.15.0-100-generic"
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 2049, 1))
+	q := newSimKernelDiscardQueue(t, fix, false)
+	q.wsSupported = false
 	h.ini.fs.writeHook = q.hook
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -869,6 +944,7 @@ func TestRescanLUN_IsolatesUnrelatedShortVPDLUNOnKernel515(t *testing.T) {
 
 	q0 := newSimKernelDiscardQueue(t, fix0, false)
 	q1 := newSimKernelDiscardQueue(t, fix1, false)
+	q1.wsSupported = false
 	h.ini.fs.writeHook = func(path, value string) error {
 		switch {
 		case q0.handles(path):

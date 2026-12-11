@@ -1146,20 +1146,16 @@ func (i *Initiator) rescanLUN(
 	defer unlock()
 
 	// On Linux < 6.11 (before commit f874d7210d88), sd_revalidate_disk() calls
-	// sd_config_discard(SD_LBP_WS16) during rescan and resets discard_max_bytes
-	// before userspace can react. When max_unmap_lba < sdMaxWS16Blocks, the
-	// kernel default exceeds the target limit, so refuse rescan before writing
-	// rescan=1; targets with max_unmap_lba >= sdMaxWS16Blocks remain safe.
+	// sd_config_discard(SD_LBP_WS16) during rescan and uses sdkp->max_ws_blocks
+	// clamped to SD_MAX_WS16_BLOCKS.  When max_unmap_lba < sdMaxWS16Blocks,
+	// bound max_write_same_blocks before rescan=1 so discard_max_bytes stays
+	// within the target limit throughout rescan, then disable discard.
 	preSpec, shortVPD, specErr := readShortVPDUnmapSpec(i.fs, d)
 	if specErr != nil {
 		return fmt.Errorf("check UNMAP spec before rescan of %s (%s): %w", targetIQN, d.HCTL, specErr)
 	}
 	if shortVPD && !i.preservesUserDiscardLimit() && preSpec.maxUnmapLBA < sdMaxWS16Blocks {
-		return fmt.Errorf(
-			"refuse online rescan of %s (%s): target exposes truncated %d-byte Block Limits VPD page (0xB0) "+
-				"with max_unmap_lba=%d < %d and initiator kernel < 6.11 resets discard to %s without preserving discard_max_bytes",
-			targetIQN, d.HCTL, preSpec.vpdLen, preSpec.maxUnmapLBA, sdMaxWS16Blocks, provisioningModeWriteSame16,
-		)
+		return i.rescanLegacyBounded(d, targetIQN, portal, preSpec)
 	}
 
 	pre := readPreRescanUnmapState(i.fs, d)
@@ -1175,6 +1171,34 @@ func (i *Initiator) rescanLUN(
 	if err != nil {
 		return fmt.Errorf("reconcile UNMAP for %s (%s) after rescan: %w", targetIQN, d.HCTL, err)
 	}
+	return nil
+}
+
+func (i *Initiator) rescanLegacyBounded(
+	d lunDevice, targetIQN string, portal Portal, spec shortVPDUnmapSpec,
+) error {
+	finish, boundErr := boundLegacyRescanWriteSame(i.fs, d, spec)
+	if boundErr != nil {
+		return fmt.Errorf(
+			"refuse online rescan of %s (%s): target exposes truncated %d-byte Block Limits VPD page (0xB0) "+
+				"with max_unmap_lba=%d < %d on kernel < 6.11 and bounding max_write_same_blocks failed: %w",
+			targetIQN, d.HCTL, spec.vpdLen, spec.maxUnmapLBA, sdMaxWS16Blocks, boundErr,
+		)
+	}
+	rescanErr := i.fs.rescanDevice(d.HCTL)
+	finishErr := finish(rescanErr == nil)
+	if rescanErr != nil || finishErr != nil {
+		var errs []error
+		if rescanErr != nil {
+			errs = append(errs, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, rescanErr))
+		}
+		if finishErr != nil {
+			errs = append(errs, fmt.Errorf("finalize bounded legacy rescan of %s (%s): %w", targetIQN, d.HCTL, finishErr))
+		}
+		return errors.Join(errs...) //nolint:wrapcheck // multi-error is already wrapped per item
+	}
+	i.log.Info("completed bounded online iSCSI rescan on legacy kernel; discard disabled to avoid uncapped UNMAP window",
+		"target", targetIQN, "hctl", d.HCTL, "block", d.Block, "max_unmap_lba", spec.maxUnmapLBA)
 	return nil
 }
 
