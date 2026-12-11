@@ -592,6 +592,16 @@ type fakeDevNodes struct {
 	kern *fakeKernel
 	// flushErr, when set, fails every flush.
 	flushErr error
+	// busy makes claimExclusive report EBUSY (already mounted/held).
+	busy bool
+	// claimErr, when set, fails every claimExclusive.
+	claimErr error
+	// claimCalls counts claimExclusive invocations.
+	claimCalls int
+	// activeClaims tracks currently open exclusive claims.
+	activeClaims int
+	// claimHook runs after a successful claimExclusive while the claim is held.
+	claimHook func()
 }
 
 func (f *fakeDevNodes) flush(path string) (string, error) {
@@ -632,6 +642,32 @@ func (f *fakeDevNodes) ensure(path string, major, minor uint32) (bool, error) {
 	}
 	f.nodes[path] = [2]uint32{major, minor}
 	return true, os.WriteFile(path, nil, 0o600)
+}
+
+func (f *fakeDevNodes) claimExclusive(_ string) (release func() error, busy bool, err error) {
+	f.mu.Lock()
+	f.claimCalls++
+	if f.claimErr != nil {
+		claimErr := f.claimErr
+		f.mu.Unlock()
+		return nil, false, claimErr
+	}
+	if f.busy {
+		f.mu.Unlock()
+		return nil, true, nil
+	}
+	f.activeClaims++
+	hook := f.claimHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return func() error {
+		f.mu.Lock()
+		f.activeClaims--
+		f.mu.Unlock()
+		return nil
+	}, false, nil
 }
 
 const (

@@ -19,6 +19,7 @@ package iscsi
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -51,6 +52,7 @@ func makeVPDPageB0(totalLen int, pageLen uint16, maxUnmapLBA, maxUnmapDesc uint3
 
 type sysfsUnmapFixture struct {
 	hctl            string
+	devPath         string
 	provModePath    string
 	pgb2Path        string
 	pgb0Path        string
@@ -59,12 +61,21 @@ type sysfsUnmapFixture struct {
 	discardMaxPath  string
 }
 
+func (f sysfsUnmapFixture) lun() lunDevice {
+	return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+}
+
+func reconcileTest(h *harness, f sysfsUnmapFixture) error {
+	return h.ini.reconcileShortVPDUnmap(1, f.lun(), f.devPath, preRescanUnmapState{})
+}
+
 func setupSysfsUnmapFixture(t *testing.T, root string) sysfsUnmapFixture {
 	t.Helper()
 	hctl := mkSysfsLUN(t, root, 1, 11, 0, "sdb", "8:16")
 	devDir := filepath.Join(root, "class", "scsi_device", hctl, "device")
 	fix := sysfsUnmapFixture{
 		hctl:            hctl,
+		devPath:         filepath.Join(root, "dev", "sdb"),
 		provModePath:    filepath.Join(devDir, "scsi_disk", hctl, "provisioning_mode"),
 		pgb2Path:        filepath.Join(devDir, "vpd_pgb2"),
 		pgb0Path:        filepath.Join(devDir, "vpd_pgb0"),
@@ -91,9 +102,9 @@ func writeBytes(t *testing.T, path string, data []byte) {
 	}
 }
 
-func chmodReadOnlyForTest(t *testing.T, path string) {
+func chmodForTest(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
-	if err := os.Chmod(path, 0o400); err != nil {
+	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -172,8 +183,19 @@ func TestReconcileShortVPDUnmap_EnablesAndClamps(t *testing.T) {
 	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 1001, 1))
 	writeFile(t, fix.discardMaxPath, "2147483136\n")
 
-	if err := h.ini.reconcileShortVPDUnmap(1, lunDevice{HCTL: fix.hctl, LUN: 0, Block: "sdb"}); err != nil {
+	modeDuringClaim := ""
+	h.nodes.claimHook = func() {
+		modeDuringClaim = readFileT(t, fix.provModePath)
+	}
+
+	if err := reconcileTest(h, fix); err != nil {
 		t.Fatal(err)
+	}
+	if h.nodes.claimCalls != 1 || h.nodes.activeClaims != 0 {
+		t.Errorf("claims: calls=%d active=%d, want 1 and 0", h.nodes.claimCalls, h.nodes.activeClaims)
+	}
+	if modeDuringClaim != "disabled\n" {
+		t.Errorf("provisioning_mode when claim acquired = %q, want disabled\\n", modeDuringClaim)
 	}
 	if got := readFileT(t, fix.provModePath); got != "unmap" {
 		t.Errorf("provisioning_mode = %q, want %q", got, "unmap")
@@ -188,16 +210,51 @@ func TestReconcileShortVPDUnmap_PreservesSmallerKernelLimit(t *testing.T) {
 	fix := setupSysfsUnmapFixture(t, h.root)
 	// 8388607 * 512 = 4294966784 > 1048576; 0400 proves discard_max_bytes is not rewritten.
 	writeFile(t, fix.discardMaxPath, "1048576\n")
-	chmodReadOnlyForTest(t, fix.discardMaxPath)
+	chmodForTest(t, fix.discardMaxPath, 0o400)
 
-	if err := h.ini.reconcileShortVPDUnmap(1, lunDevice{HCTL: fix.hctl, LUN: 0, Block: "sdb"}); err != nil {
+	if err := reconcileTest(h, fix); err != nil {
 		t.Fatal(err)
+	}
+	if h.nodes.claimCalls != 0 {
+		t.Errorf("claimCalls = %d, want 0 when max_unmap_lba >= SD_MAX_WS16_BLOCKS", h.nodes.claimCalls)
 	}
 	if got := readFileT(t, fix.provModePath); got != "unmap" {
 		t.Errorf("provisioning_mode = %q, want %q", got, "unmap")
 	}
 	if got := readFileT(t, fix.discardMaxPath); got != "1048576\n" {
 		t.Errorf("discard_max_bytes = %q, want %q", got, "1048576\n")
+	}
+}
+
+func TestReconcileShortVPDUnmap_ClampsAlreadyUnmap(t *testing.T) {
+	h := newHarness(t)
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeFile(t, fix.provModePath, "unmap\n")
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 1001, 1))
+	writeFile(t, fix.discardMaxPath, "2147483136\n")
+
+	if err := reconcileTest(h, fix); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != "512000" {
+		t.Errorf("discard_max_bytes = %q, want %q", got, "512000")
+	}
+}
+
+func TestReconcileShortVPDUnmap_SkipsWhenHeldAndNotAtomicallyCapped(t *testing.T) {
+	h := newHarness(t)
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 1001, 1))
+	h.nodes.busy = true
+
+	if err := reconcileTest(h, fix); err != nil {
+		t.Fatalf("busy skip returned error: %v", err)
+	}
+	if h.nodes.claimCalls != 1 {
+		t.Errorf("claimCalls = %d, want 1", h.nodes.claimCalls)
+	}
+	if got := readFileT(t, fix.provModePath); got != "disabled\n" {
+		t.Errorf("provisioning_mode = %q, want disabled\\n (must not open uncapped window)", got)
 	}
 }
 
@@ -213,31 +270,31 @@ func TestReconcileShortVPDUnmap_NoOp(t *testing.T) {
 			},
 		},
 		{
-			name: "already unmap",
+			name: "already unmap and within limit",
 			mutate: func(t *testing.T, f sysfsUnmapFixture) lunDevice {
 				writeFile(t, f.provModePath, "unmap\n")
-				return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+				return f.lun()
 			},
 		},
 		{
 			name: "non-thin full mode",
 			mutate: func(t *testing.T, f sysfsUnmapFixture) lunDevice {
 				writeFile(t, f.provModePath, "full\n")
-				return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+				return f.lun()
 			},
 		},
 		{
 			name: "full 64-byte vpd_pgb0",
 			mutate: func(t *testing.T, f sysfsUnmapFixture) lunDevice {
 				writeBytes(t, f.pgb0Path, makeVPDPageB0(64, 60, 8388607, 1))
-				return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+				return f.lun()
 			},
 		},
 		{
 			name: "vpd_pgb2 LBPU disabled",
 			mutate: func(t *testing.T, f sysfsUnmapFixture) lunDevice {
 				writeBytes(t, f.pgb2Path, makeVPDPageB2(false))
-				return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+				return f.lun()
 			},
 		},
 		{
@@ -246,7 +303,7 @@ func TestReconcileShortVPDUnmap_NoOp(t *testing.T) {
 				if err := os.Remove(f.provModePath); err != nil {
 					t.Fatal(err)
 				}
-				return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+				return f.lun()
 			},
 		},
 		{
@@ -255,7 +312,7 @@ func TestReconcileShortVPDUnmap_NoOp(t *testing.T) {
 				if err := os.Remove(f.pgb2Path); err != nil {
 					t.Fatal(err)
 				}
-				return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+				return f.lun()
 			},
 		},
 		{
@@ -264,7 +321,7 @@ func TestReconcileShortVPDUnmap_NoOp(t *testing.T) {
 				if err := os.Remove(f.pgb0Path); err != nil {
 					t.Fatal(err)
 				}
-				return lunDevice{HCTL: f.hctl, LUN: 0, Block: "sdb"}
+				return f.lun()
 			},
 		},
 	} {
@@ -275,7 +332,8 @@ func TestReconcileShortVPDUnmap_NoOp(t *testing.T) {
 			beforeMode, modeErr := os.ReadFile(fix.provModePath)
 			beforeDiscard := readFileT(t, fix.discardMaxPath)
 
-			if err := h.ini.reconcileShortVPDUnmap(1, dev); err != nil {
+			err := h.ini.reconcileShortVPDUnmap(1, dev, fix.devPath, preRescanUnmapState{})
+			if err != nil {
 				t.Fatalf("reconcileShortVPDUnmap: %v", err)
 			}
 			if modeErr == nil {
@@ -316,7 +374,7 @@ func TestReconcileShortVPDUnmap_ValidationRollback(t *testing.T) {
 			fix := setupSysfsUnmapFixture(t, h.root)
 			tc.setup(t, fix)
 
-			err := h.ini.reconcileShortVPDUnmap(1, lunDevice{HCTL: fix.hctl, LUN: 0, Block: "sdb"})
+			err := reconcileTest(h, fix)
 			if err == nil || !strings.Contains(err.Error(), tc.wantText) {
 				t.Fatalf("err = %v, want %q", err, tc.wantText)
 			}
@@ -329,31 +387,56 @@ func TestReconcileShortVPDUnmap_ValidationRollback(t *testing.T) {
 
 func TestReconcileShortVPDUnmap_WriteErrorRollback(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("chmod 0400 does not block root writes")
+		t.Skip("chmod does not restrict root file access")
 	}
 
 	h1 := newHarness(t)
 	fix1 := setupSysfsUnmapFixture(t, h1.root)
-	chmodReadOnlyForTest(t, fix1.provModePath)
-	err := h1.ini.reconcileShortVPDUnmap(1, lunDevice{HCTL: fix1.hctl, LUN: 0, Block: "sdb"})
+	chmodForTest(t, fix1.provModePath, 0o400)
+	err := reconcileTest(h1, fix1)
 	if err == nil || !strings.Contains(err.Error(), fix1.provModePath) {
 		t.Fatalf("unwritable provisioning_mode err = %v, want path %s", err, fix1.provModePath)
 	}
 
+	// Read-back failure on provisioning_mode after write succeeds must roll back to disabled.
 	h2 := newHarness(t)
 	fix2 := setupSysfsUnmapFixture(t, h2.root)
-	writeBytes(t, fix2.pgb0Path, makeVPDPageB0(44, 40, 1024, 1))
-	chmodReadOnlyForTest(t, fix2.discardMaxPath)
-	err = h2.ini.reconcileShortVPDUnmap(1, lunDevice{HCTL: fix2.hctl, LUN: 0, Block: "sdb"})
-	if err == nil || !strings.Contains(err.Error(), fix2.discardMaxPath) {
-		t.Fatalf("unwritable discard_max_bytes err = %v, want path %s", err, fix2.discardMaxPath)
+	chmodForTest(t, fix2.provModePath, 0o200)
+	err = enableUnmapProvisioning(fix2.provModePath)
+	if err == nil || !strings.Contains(err.Error(), "verify") {
+		t.Fatalf("unreadable provisioning_mode readback err = %v, want verify error", err)
+	}
+	err = os.Chmod(fix2.provModePath, 0o600)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if got := readFileT(t, fix2.provModePath); got != "disabled" {
+		t.Errorf("provisioning_mode after read-back rollback = %q, want disabled", got)
+	}
+
+	h3 := newHarness(t)
+	fix3 := setupSysfsUnmapFixture(t, h3.root)
+	writeBytes(t, fix3.pgb0Path, makeVPDPageB0(44, 40, 1024, 1))
+	chmodForTest(t, fix3.discardMaxPath, 0o400)
+	err = reconcileTest(h3, fix3)
+	if err == nil || !strings.Contains(err.Error(), fix3.discardMaxPath) {
+		t.Fatalf("unwritable discard_max_bytes err = %v, want path %s", err, fix3.discardMaxPath)
+	}
+	if got := readFileT(t, fix3.provModePath); got != "disabled" {
 		t.Errorf("provisioning_mode after rollback = %q, want disabled", got)
+	}
+
+	h4 := newHarness(t)
+	fix4 := setupSysfsUnmapFixture(t, h4.root)
+	writeBytes(t, fix4.pgb0Path, makeVPDPageB0(44, 40, 1024, 1))
+	h4.nodes.claimErr = errors.New("injected claim failure")
+	err = reconcileTest(h4, fix4)
+	if err == nil || !strings.Contains(err.Error(), "injected claim failure") {
+		t.Fatalf("claimErr err = %v, want injected claim failure", err)
 	}
 }
 
-func TestDeviceForLUNAndRescanReconcileShortVPDUnmap(t *testing.T) {
+func TestDeviceForLUNReconcileShortVPDUnmap(t *testing.T) {
 	h := newHarness(t)
 	h.start()
 	s, err := h.ini.Login(context.Background(), h.params())
@@ -374,28 +457,71 @@ func TestDeviceForLUNAndRescanReconcileShortVPDUnmap(t *testing.T) {
 	if dev != filepath.Join(h.dev, "sdb") {
 		t.Errorf("device = %s", dev)
 	}
+	if h.nodes.claimCalls != 1 || h.nodes.activeClaims != 0 {
+		t.Errorf("DeviceForLUN claims: calls=%d active=%d, want 1 and 0", h.nodes.claimCalls, h.nodes.activeClaims)
+	}
 	if got := readFileT(t, fix.provModePath); got != "unmap" {
 		t.Errorf("DeviceForLUN provisioning_mode = %q, want unmap", got)
 	}
 	if got := readFileT(t, fix.discardMaxPath); got != strconv.FormatUint(1048576, 10) {
 		t.Errorf("DeviceForLUN discard_max_bytes = %q, want 1048576", got)
 	}
+}
 
-	// Simulate kernel sd_revalidate_disk() reverting provisioning_mode to disabled
-	// on rescan and resetting discard_max_bytes to SD_MAX_WS16_BLOCKS * 512.
-	writeFile(t, fix.provModePath, "disabled\n")
-	writeFile(t, fix.discardMaxPath, "2147483136\n")
+func TestRescanReconcileShortVPDUnmap(t *testing.T) {
+	h := newHarness(t)
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 2049, 1))
+	h.nodes.busy = true
 
-	if err := h.ini.Rescan(ctx, testTarget, h.params().Portal); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Busy legacy device with mode=disabled must not open an uncapped window on rescan.
+	err = h.ini.Rescan(ctx, testTarget, h.params().Portal)
+	if err != nil {
+		t.Fatalf("Rescan on busy legacy disabled device: %v", err)
+	}
+	if got := readFileT(t, fix.provModePath); got != "disabled\n" {
+		t.Errorf("Rescan on busy legacy device mutated provisioning_mode = %q, want disabled\\n", got)
+	}
+
+	// Previously capped mounted device: pre-rescan snapshot records ("unmap", 1048576),
+	// so Rescan restores "unmap" atomically without calling claimExclusive.
+	claimsBefore := h.nodes.claimCalls
+	writeFile(t, fix.provModePath, "unmap\n")
+	writeFile(t, fix.discardMaxPath, "1048576\n")
+	err = h.ini.Rescan(ctx, testTarget, h.params().Portal)
+	if err != nil {
 		t.Fatalf("Rescan: %v", err)
+	}
+	if h.nodes.claimCalls != claimsBefore {
+		t.Errorf("Rescan on previously capped device called claimExclusive (%d -> %d)", claimsBefore, h.nodes.claimCalls)
 	}
 	if got := readFileT(t, filepath.Join(h.root, "class", "scsi_device", fix.hctl, "device", "rescan")); got != "1" {
 		t.Errorf("rescan = %q, want 1", got)
 	}
+
+	// Verify atomic restoration when kernel reverts mode to disabled during rescan.
+	writeFile(t, fix.provModePath, "disabled\n")
+	writeFile(t, fix.discardMaxPath, "2147483136\n")
+	pre := preRescanUnmapState{wasUnmap: true, discardMaxBytes: 1048576}
+	err = h.ini.reconcileShortVPDUnmap(s.SID, fix.lun(), fix.devPath, pre)
+	if err != nil {
+		t.Fatalf("atomic rescan restore: %v", err)
+	}
+	if h.nodes.claimCalls != claimsBefore {
+		t.Errorf("atomic rescan restore called claimExclusive (%d -> %d)", claimsBefore, h.nodes.claimCalls)
+	}
 	if got := readFileT(t, fix.provModePath); got != "unmap" {
-		t.Errorf("Rescan provisioning_mode = %q, want unmap", got)
+		t.Errorf("atomic rescan restore provisioning_mode = %q, want unmap", got)
 	}
 	if got := readFileT(t, fix.discardMaxPath); got != "1048576" {
-		t.Errorf("Rescan discard_max_bytes = %q, want 1048576", got)
+		t.Errorf("atomic rescan restore discard_max_bytes = %q, want 1048576", got)
 	}
 }
