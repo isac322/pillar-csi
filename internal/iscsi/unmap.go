@@ -24,6 +24,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -40,10 +41,80 @@ const (
 	// sdkp->max_unmap_blocks at 0.
 	sdMaxWS16Blocks = 0x7fffff
 
+	// Linux 6.11 (commit 804e498e0496) converted drivers/scsi/sd.c
+	// provisioning_mode_store() and sd_revalidate_disk() to atomic queue limit
+	// updates while preserving q->limits.max_user_discard_sectors. Earlier
+	// kernels overwrite max_discard_sectors on provisioning_mode writes.
+	minAtomicDiscardKernelMajor = 6
+	minAtomicDiscardKernelMinor = 11
+
 	provisioningModeDisabled = "disabled"
 	provisioningModeUnmap    = "unmap"
 	minLogicalBlockSize      = 512
 )
+
+func parseASCIIDigits(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	v := 0
+	for i := range len(s) {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		if v > (math.MaxInt-int(c-'0'))/10 {
+			return 0, false
+		}
+		v = v*10 + int(c-'0')
+	}
+	return v, true
+}
+
+// kernelPreservesUserDiscardLimit reports whether uname release rel is at
+// least Linux 6.11, where sd_config_discard() commits limits atomically under
+// queue freeze without clobbering q->limits.max_user_discard_sectors. Unparseable
+// releases fail closed (false).
+func kernelPreservesUserDiscardLimit(release string) bool {
+	majStr, rest, found := strings.Cut(release, ".")
+	if !found {
+		return false
+	}
+	major, ok := parseASCIIDigits(majStr)
+	if !ok {
+		return false
+	}
+	minStr, _, hasPatch := strings.Cut(rest, ".")
+	var minor int
+	if hasPatch {
+		minor, ok = parseASCIIDigits(minStr)
+	} else {
+		i := 0
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		if i < len(rest) && rest[i] != '-' && rest[i] != '+' {
+			return false
+		}
+		minor, ok = parseASCIIDigits(rest[:i])
+	}
+	if !ok {
+		return false
+	}
+	return major > minAtomicDiscardKernelMajor ||
+		(major == minAtomicDiscardKernelMajor && minor >= minAtomicDiscardKernelMinor)
+}
+
+func (i *Initiator) preservesUserDiscardLimit() bool {
+	if i.deps.kernelRelease == nil {
+		return false
+	}
+	rel, err := i.deps.kernelRelease()
+	if err != nil {
+		return false
+	}
+	return kernelPreservesUserDiscardLimit(rel)
+}
 
 // vpdPageB2SupportsUnmap reports whether raw Logical Block Provisioning VPD page
 // (0xB2) advertises UNMAP support via the LBPU bit (byte 5, bit 7).
@@ -145,8 +216,8 @@ func writeSysfsAttr(path, value string) error {
 	return nil
 }
 
-func rollbackProvisioningDisabled(provModePath string, cause error) error {
-	rbErr := writeSysfsAttr(provModePath, provisioningModeDisabled)
+func rollbackProvisioningDisabled(f sysfs, provModePath string, cause error) error {
+	rbErr := f.writeAttrTrunc(provModePath, provisioningModeDisabled)
 	if rbErr != nil {
 		return fmt.Errorf("%w (rollback %s to %q: %w)", cause, provModePath, provisioningModeDisabled, rbErr)
 	}
@@ -154,15 +225,23 @@ func rollbackProvisioningDisabled(provModePath string, cause error) error {
 }
 
 type preRescanUnmapState struct {
-	wasUnmap        bool
-	discardMaxBytes uint64
+	wasUnmap          bool
+	discardMaxBytes   uint64
+	discardMaxHWBytes uint64
 }
 
-// readPreRescanUnmapState snapshots provisioning_mode and discard_max_bytes
-// before a SCSI device rescan resets provisioning_mode. Because Linux
-// sd_revalidate_disk() and provisioning_mode_store() preserve
-// q->limits.max_user_discard_sectors, an existing clamped limit is applied
-// atomically by the kernel when provisioning_mode is restored to "unmap".
+func (p preRescanUnmapState) hasActiveUserClamp(targetMaxBytes uint64) bool {
+	return p.wasUnmap &&
+		p.discardMaxBytes > 0 &&
+		p.discardMaxHWBytes > 0 &&
+		p.discardMaxBytes < p.discardMaxHWBytes &&
+		p.discardMaxBytes <= targetMaxBytes
+}
+
+// readPreRescanUnmapState snapshots provisioning_mode, discard_max_bytes, and
+// discard_max_hw_bytes before a SCSI device rescan resets provisioning_mode. A
+// strict discard_max_bytes < discard_max_hw_bytes proves a user discard clamp
+// was active in q->limits.max_user_discard_sectors.
 func readPreRescanUnmapState(f sysfs, d lunDevice) preRescanUnmapState {
 	if d.Block == "" {
 		return preRescanUnmapState{}
@@ -175,7 +254,20 @@ func readPreRescanUnmapState(f sysfs, d lunDevice) preRescanUnmapState {
 	if err != nil || maxBytes == 0 {
 		return preRescanUnmapState{}
 	}
-	return preRescanUnmapState{wasUnmap: true, discardMaxBytes: maxBytes}
+	maxHWBytes, err := readUint64Sysfs(f.scsiDeviceAttrPath(d.HCTL, "block", d.Block, "queue", "discard_max_hw_bytes"))
+	if err != nil || maxHWBytes == 0 {
+		return preRescanUnmapState{}
+	}
+	return preRescanUnmapState{
+		wasUnmap:          true,
+		discardMaxBytes:   maxBytes,
+		discardMaxHWBytes: maxHWBytes,
+	}
+}
+
+type unmapReconcileOpts struct {
+	unexposed bool
+	pre       preRescanUnmapState
 }
 
 type shortVPDUnmapSpec struct {
@@ -251,21 +343,21 @@ func readShortVPDUnmapSpec(f sysfs, d lunDevice) (shortVPDUnmapSpec, bool, error
 	}, true, nil
 }
 
-func enableUnmapProvisioning(provModePath string) error {
-	err := writeSysfsAttr(provModePath, provisioningModeUnmap)
+func enableUnmapProvisioning(f sysfs, provModePath string) error {
+	err := f.writeAttrTrunc(provModePath, provisioningModeUnmap)
 	if err != nil {
 		return err
 	}
 	gotMode, err := readTrimmed(provModePath)
 	if err != nil {
 		return rollbackProvisioningDisabled(
-			provModePath,
+			f, provModePath,
 			fmt.Errorf("verify %s after write %q: %w", provModePath, provisioningModeUnmap, err),
 		)
 	}
 	if gotMode != provisioningModeUnmap {
 		return rollbackProvisioningDisabled(
-			provModePath,
+			f, provModePath,
 			fmt.Errorf("verify %s after write %q: got %q", provModePath, provisioningModeUnmap, gotMode),
 		)
 	}
@@ -276,11 +368,11 @@ func applyUnmapDiscardLimit(f sysfs, d lunDevice, spec shortVPDUnmapSpec) (maxBy
 	discardMaxPath := f.scsiDeviceAttrPath(d.HCTL, "block", d.Block, "queue", "discard_max_bytes")
 	currentMaxBytes, err := readUint64Sysfs(discardMaxPath)
 	if err != nil {
-		return 0, false, rollbackProvisioningDisabled(spec.provModePath, err)
+		return 0, false, rollbackProvisioningDisabled(f, spec.provModePath, err)
 	}
 	if currentMaxBytes == 0 {
 		return 0, false, rollbackProvisioningDisabled(
-			spec.provModePath,
+			f, spec.provModePath,
 			fmt.Errorf("verify %s after enabling unmap on %s (%s): got 0", discardMaxPath, d.Block, d.HCTL),
 		)
 	}
@@ -292,13 +384,13 @@ func applyUnmapDiscardLimit(f sysfs, d lunDevice, spec shortVPDUnmapSpec) (maxBy
 	granularityPath := f.scsiDeviceAttrPath(d.HCTL, "block", d.Block, "queue", "discard_granularity")
 	granularity, err := readUint64Sysfs(granularityPath)
 	if err != nil {
-		return 0, false, rollbackProvisioningDisabled(spec.provModePath, err)
+		return 0, false, rollbackProvisioningDisabled(f, spec.provModePath, err)
 	}
 
 	want := computeAlignedDiscardMaxBytes(spec.maxUnmapLBA, spec.logicalBlockSize, currentMaxBytes, granularity)
 	if want == 0 {
 		return 0, false, rollbackProvisioningDisabled(
-			spec.provModePath,
+			f, spec.provModePath,
 			fmt.Errorf("computed aligned discard_max_bytes is 0 for %s (%s): max_unmap_lba=%d lbs=%d current=%d granularity=%d",
 				d.Block, d.HCTL, spec.maxUnmapLBA, spec.logicalBlockSize, currentMaxBytes, granularity),
 		)
@@ -308,20 +400,20 @@ func applyUnmapDiscardLimit(f sysfs, d lunDevice, spec shortVPDUnmapSpec) (maxBy
 	}
 
 	wantStr := strconv.FormatUint(want, 10)
-	err = writeSysfsAttr(discardMaxPath, wantStr)
+	err = f.writeAttrTrunc(discardMaxPath, wantStr)
 	if err != nil {
-		return 0, false, rollbackProvisioningDisabled(spec.provModePath, err)
+		return 0, false, rollbackProvisioningDisabled(f, spec.provModePath, err)
 	}
 	gotMaxBytes, err := readUint64Sysfs(discardMaxPath)
 	if err != nil {
 		return 0, false, rollbackProvisioningDisabled(
-			spec.provModePath,
+			f, spec.provModePath,
 			fmt.Errorf("verify %s after write %s: %w", discardMaxPath, wantStr, err),
 		)
 	}
 	if gotMaxBytes == 0 || gotMaxBytes > want {
 		return 0, false, rollbackProvisioningDisabled(
-			spec.provModePath,
+			f, spec.provModePath,
 			fmt.Errorf("verify %s after write %s: got %d", discardMaxPath, wantStr, gotMaxBytes),
 		)
 	}
@@ -329,42 +421,51 @@ func applyUnmapDiscardLimit(f sysfs, d lunDevice, spec shortVPDUnmapSpec) (maxBy
 }
 
 func acquireUnmapClaim(
-	nodes devNodes, devPath string, spec shortVPDUnmapSpec, pre preRescanUnmapState,
-) (release func() error, skip bool, err error) {
-	// If the target limit is at least SD_MAX_WS16_BLOCKS, or the kernel
-	// already carries max_user_discard_sectors <= targetMaxBytes from before
-	// rescan, enabling "unmap" commits a capped limit atomically under queue
-	// freeze with zero uncapped window. Otherwise claim O_EXCL so no mount can
-	// issue an oversized discard before discard_max_bytes is clamped.
+	i *Initiator, devPath string, spec shortVPDUnmapSpec, opts unmapReconcileOpts,
+) (release func() error, skipReason string, err error) {
+	// Path 1 (atomic): the target limit is at least SD_MAX_WS16_BLOCKS (so the
+	// kernel default never exceeds it), or Linux >= 6.11 preserves an active
+	// user discard clamp atomically under queue freeze across provisioning_mode
+	// restoration.
 	atomicSafe := spec.maxUnmapLBA >= sdMaxWS16Blocks ||
-		(pre.wasUnmap && pre.discardMaxBytes > 0 && pre.discardMaxBytes <= spec.targetMaxBytes())
+		(i.preservesUserDiscardLimit() && opts.pre.hasActiveUserClamp(spec.targetMaxBytes()))
 	if atomicSafe {
-		return nil, false, nil
+		return nil, "", nil
 	}
-	release, busy, err := nodes.claimExclusive(devPath)
+	// Path 3 (already exposed / non-atomic): rescan, adopted sessions, or
+	// previously returned LUNs may have an active raw-block consumer using a
+	// non-exclusive open(O_RDWR), which O_EXCL does not block. Skip rather than
+	// opening an uncapped discard window.
+	if !opts.unexposed {
+		return nil, "device may have active consumers and kernel does not guarantee atomic discard clamp", nil
+	}
+	// Path 2 (initial attach before DeviceForLUN returns the path): take O_EXCL
+	// as defense-in-depth while enabling UNMAP and clamping discard_max_bytes.
+	release, busy, err := i.deps.devNodes.claimExclusive(devPath)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	if busy {
-		return nil, true, nil
+		return nil, "device is held exclusively", nil
 	}
-	return release, false, nil
+	return release, "", nil
 }
 
 func enableAndClampShortVPDUnmap(
-	i *Initiator, sid int, d lunDevice, devPath string, spec shortVPDUnmapSpec, pre preRescanUnmapState,
+	i *Initiator, sid int, d lunDevice, devPath string, spec shortVPDUnmapSpec, opts unmapReconcileOpts,
 ) error {
-	release, skip, err := acquireUnmapClaim(i.deps.devNodes, devPath, spec, pre)
+	release, skipReason, err := acquireUnmapClaim(i, devPath, spec, opts)
 	if err != nil {
 		return err
 	}
-	if skip {
-		i.log.Info("skipping iSCSI UNMAP reconciliation while device is held to avoid an uncapped discard window",
-			"sid", sid, "hctl", d.HCTL, "block", d.Block, "dev_path", devPath, "max_unmap_lba", spec.maxUnmapLBA)
+	if skipReason != "" {
+		i.log.Info("skipping iSCSI UNMAP reconciliation to avoid an uncapped discard window",
+			"reason", skipReason, "sid", sid, "hctl", d.HCTL, "block", d.Block,
+			"dev_path", devPath, "max_unmap_lba", spec.maxUnmapLBA, "unexposed", opts.unexposed)
 		return nil
 	}
 
-	err = enableUnmapProvisioning(spec.provModePath)
+	err = enableUnmapProvisioning(i.fs, spec.provModePath)
 	var effectiveMaxBytes uint64
 	if err == nil {
 		effectiveMaxBytes, _, err = applyUnmapDiscardLimit(i.fs, d, spec)
@@ -391,7 +492,7 @@ func enableAndClampShortVPDUnmap(
 // iSCSI disk when the kernel left provisioning_mode disabled solely because the
 // target sent a truncated [44, 64)-byte Block Limits VPD page (0xB0) despite
 // advertising UNMAP in VPD page 0xB2.
-func (i *Initiator) reconcileShortVPDUnmap(sid int, d lunDevice, devPath string, pre preRescanUnmapState) error {
+func (i *Initiator) reconcileShortVPDUnmap(sid int, d lunDevice, devPath string, opts unmapReconcileOpts) error {
 	spec, needed, err := readShortVPDUnmapSpec(i.fs, d)
 	if err != nil || !needed {
 		return err
@@ -408,5 +509,5 @@ func (i *Initiator) reconcileShortVPDUnmap(sid int, d lunDevice, devPath string,
 		}
 		return nil
 	}
-	return enableAndClampShortVPDUnmap(i, sid, d, devPath, spec, pre)
+	return enableAndClampShortVPDUnmap(i, sid, d, devPath, spec, opts)
 }

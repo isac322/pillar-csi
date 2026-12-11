@@ -59,11 +59,12 @@ const (
 
 // deps are the injectable environment of an Initiator.
 type deps struct {
-	openKernel   func(handle uint64) (kernelConn, error)
-	dial         dialFunc
-	devNodes     devNodes
-	scanInterval time.Duration
-	pollInterval time.Duration
+	openKernel    func(handle uint64) (kernelConn, error)
+	dial          dialFunc
+	devNodes      devNodes
+	kernelRelease func() (string, error)
+	scanInterval  time.Duration
+	pollInterval  time.Duration
 }
 
 type phase int
@@ -105,6 +106,8 @@ type session struct {
 	// Guarded by Initiator.mu.
 	sid, cid, hostNo uint32
 	registered       bool
+	adopted          bool
+	exposedLUNs      map[int]bool
 	phase            phase
 	cancelRecovery   context.CancelFunc
 
@@ -123,13 +126,14 @@ type session struct {
 
 func newSession(key sessionKey, p SessionParams) *session {
 	return &session{
-		op:       make(opLock, 1),
-		key:      key,
-		params:   p,
-		isid:     deriveISID(p.InitiatorIQN, key.target, key.portal),
-		devNodes: map[string]struct{}{},
-		pduCh:    make(chan []byte, 8),
-		errCh:    make(chan uint32, 8),
+		op:          make(opLock, 1),
+		key:         key,
+		params:      p,
+		isid:        deriveISID(p.InitiatorIQN, key.target, key.portal),
+		exposedLUNs: map[int]bool{},
+		devNodes:    map[string]struct{}{},
+		pduCh:       make(chan []byte, 8),
+		errCh:       make(chan uint32, 8),
 	}
 }
 
@@ -950,6 +954,24 @@ func (i *Initiator) probeLUN(s *Session, lun int) (path, missing string, err err
 	return "", "no SCSI device for the LUN yet", nil
 }
 
+func (i *Initiator) isUnexposedLUN(sid uint32, lun int) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	s := i.bySID[sid]
+	if s == nil || s.adopted {
+		return false
+	}
+	return !s.exposedLUNs[lun]
+}
+
+func (i *Initiator) markLUNExposed(sid uint32, lun int) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if s := i.bySID[sid]; s != nil {
+		s.exposedLUNs[lun] = true
+	}
+}
+
 // probeDevice checks one SCSI device of the LUN and ensures its block
 // device node once the device is running.  The device is ready only once
 // the node can be opened with a non-zero capacity: sysfs exposes the disk
@@ -980,10 +1002,15 @@ func (i *Initiator) probeDevice(s *Session, lun int, d lunDevice) (path, missing
 	if missing != "" {
 		return "", missing, nil
 	}
-	err = i.reconcileShortVPDUnmap(s.SID, d, path, preRescanUnmapState{})
+	//nolint:gosec // G115: kernel session ids are uint32.
+	sid := uint32(s.SID)
+	err = i.reconcileShortVPDUnmap(s.SID, d, path, unmapReconcileOpts{
+		unexposed: i.isUnexposedLUN(sid, lun),
+	})
 	if err != nil {
 		return "", "", fmt.Errorf("reconcile UNMAP for LUN %d of session %d (%s): %w", lun, s.SID, d.HCTL, err)
 	}
+	i.markLUNExposed(sid, lun)
 	return path, "", nil
 }
 
@@ -1050,7 +1077,7 @@ func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal)
 		if d.Block != "" {
 			devPath = filepath.Join(i.opts.DevRoot, d.Block)
 		}
-		err = i.reconcileShortVPDUnmap(int(sid), d, devPath, pre)
+		err = i.reconcileShortVPDUnmap(int(sid), d, devPath, unmapReconcileOpts{pre: pre})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("reconcile UNMAP for %s (%s) after rescan: %w", targetIQN, d.HCTL, err))
 		}

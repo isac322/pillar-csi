@@ -677,20 +677,30 @@ const (
 )
 
 type harness struct {
-	t      *testing.T
-	root   string
-	dev    string
-	tgt    *fakeTarget
-	kern   *fakeKernel
-	dialer *fakeDialer
-	nodes  *fakeDevNodes
-	ini    *Initiator
+	t             *testing.T
+	root          string
+	dev           string
+	tgt           *fakeTarget
+	kern          *fakeKernel
+	dialer        *fakeDialer
+	nodes         *fakeDevNodes
+	kernelRelease string
+	kernelErr     error
+	ini           *Initiator
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	root, dev := t.TempDir(), t.TempDir()
-	h := &harness{t: t, root: root, dev: dev, tgt: newFakeTarget(), dialer: &fakeDialer{}, nodes: &fakeDevNodes{}}
+	h := &harness{
+		t:             t,
+		root:          root,
+		dev:           dev,
+		tgt:           newFakeTarget(),
+		dialer:        &fakeDialer{},
+		nodes:         &fakeDevNodes{},
+		kernelRelease: "7.0.0-test",
+	}
 	h.kern = newFakeKernel(t, root, h.tgt)
 	h.kern.watchDeletes()
 	h.nodes.kern = h.kern
@@ -701,11 +711,12 @@ func newHarness(t *testing.T) *harness {
 		InitiatorIQN:          testInitiator,
 		RecoveryRetryInterval: 10 * time.Millisecond,
 	}, deps{
-		openKernel:   func(uint64) (kernelConn, error) { return h.kern, nil },
-		dial:         h.dialer.dial,
-		devNodes:     h.nodes,
-		scanInterval: time.Hour,
-		pollInterval: 5 * time.Millisecond,
+		openKernel:    func(uint64) (kernelConn, error) { return h.kern, nil },
+		dial:          h.dialer.dial,
+		devNodes:      h.nodes,
+		kernelRelease: func() (string, error) { return h.kernelRelease, h.kernelErr },
+		scanInterval:  time.Hour,
+		pollInterval:  5 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)

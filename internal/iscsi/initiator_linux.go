@@ -38,9 +38,19 @@ func NewInitiator(opts Options) (*Initiator, error) {
 		openKernel: func(handle uint64) (kernelConn, error) {
 			return openNetlink(opts.NetlinkNetnsPath, handle, opts.Logger.WithName("iscsi-netlink"))
 		},
-		dial:     dialTCP,
-		devNodes: mknodDevNodes{},
+		dial:          dialTCP,
+		devNodes:      mknodDevNodes{},
+		kernelRelease: hostKernelRelease,
 	})
+}
+
+func hostKernelRelease() (string, error) {
+	var uts unix.Utsname
+	err := unix.Uname(&uts)
+	if err != nil {
+		return "", fmt.Errorf("uname: %w", err)
+	}
+	return unix.ByteSliceToString(uts.Release[:]), nil
 }
 
 // Available returns nil when the kernel software iSCSI transport

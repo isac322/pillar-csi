@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -51,14 +52,16 @@ func makeVPDPageB0(totalLen int, pageLen uint16, maxUnmapLBA, maxUnmapDesc uint3
 }
 
 type sysfsUnmapFixture struct {
-	hctl            string
-	devPath         string
-	provModePath    string
-	pgb2Path        string
-	pgb0Path        string
-	lbsPath         string
-	granularityPath string
-	discardMaxPath  string
+	hctl             string
+	devPath          string
+	rescanPath       string
+	provModePath     string
+	pgb2Path         string
+	pgb0Path         string
+	lbsPath          string
+	granularityPath  string
+	discardMaxPath   string
+	discardMaxHWPath string
 }
 
 func (f sysfsUnmapFixture) lun() lunDevice {
@@ -66,7 +69,7 @@ func (f sysfsUnmapFixture) lun() lunDevice {
 }
 
 func reconcileTest(h *harness, f sysfsUnmapFixture) error {
-	return h.ini.reconcileShortVPDUnmap(1, f.lun(), f.devPath, preRescanUnmapState{})
+	return h.ini.reconcileShortVPDUnmap(1, f.lun(), f.devPath, unmapReconcileOpts{unexposed: true})
 }
 
 func setupSysfsUnmapFixture(t *testing.T, root string) sysfsUnmapFixture {
@@ -74,14 +77,16 @@ func setupSysfsUnmapFixture(t *testing.T, root string) sysfsUnmapFixture {
 	hctl := mkSysfsLUN(t, root, 1, 11, 0, "sdb", "8:16")
 	devDir := filepath.Join(root, "class", "scsi_device", hctl, "device")
 	fix := sysfsUnmapFixture{
-		hctl:            hctl,
-		devPath:         filepath.Join(root, "dev", "sdb"),
-		provModePath:    filepath.Join(devDir, "scsi_disk", hctl, "provisioning_mode"),
-		pgb2Path:        filepath.Join(devDir, "vpd_pgb2"),
-		pgb0Path:        filepath.Join(devDir, "vpd_pgb0"),
-		lbsPath:         filepath.Join(devDir, "block", "sdb", "queue", "logical_block_size"),
-		granularityPath: filepath.Join(devDir, "block", "sdb", "queue", "discard_granularity"),
-		discardMaxPath:  filepath.Join(devDir, "block", "sdb", "queue", "discard_max_bytes"),
+		hctl:             hctl,
+		devPath:          filepath.Join(root, "dev", "sdb"),
+		rescanPath:       filepath.Join(devDir, "rescan"),
+		provModePath:     filepath.Join(devDir, "scsi_disk", hctl, "provisioning_mode"),
+		pgb2Path:         filepath.Join(devDir, "vpd_pgb2"),
+		pgb0Path:         filepath.Join(devDir, "vpd_pgb0"),
+		lbsPath:          filepath.Join(devDir, "block", "sdb", "queue", "logical_block_size"),
+		granularityPath:  filepath.Join(devDir, "block", "sdb", "queue", "discard_granularity"),
+		discardMaxPath:   filepath.Join(devDir, "block", "sdb", "queue", "discard_max_bytes"),
+		discardMaxHWPath: filepath.Join(devDir, "block", "sdb", "queue", "discard_max_hw_bytes"),
 	}
 	writeFile(t, fix.provModePath, "disabled\n")
 	writeBytes(t, fix.pgb2Path, makeVPDPageB2(true))
@@ -89,6 +94,7 @@ func setupSysfsUnmapFixture(t *testing.T, root string) sysfsUnmapFixture {
 	writeFile(t, fix.lbsPath, "512\n")
 	writeFile(t, fix.granularityPath, "4096\n")
 	writeFile(t, fix.discardMaxPath, "2147483136\n")
+	writeFile(t, fix.discardMaxHWPath, "4294966784\n")
 	return fix
 }
 
@@ -332,7 +338,7 @@ func TestReconcileShortVPDUnmap_NoOp(t *testing.T) {
 			beforeMode, modeErr := os.ReadFile(fix.provModePath)
 			beforeDiscard := readFileT(t, fix.discardMaxPath)
 
-			err := h.ini.reconcileShortVPDUnmap(1, dev, fix.devPath, preRescanUnmapState{})
+			err := h.ini.reconcileShortVPDUnmap(1, dev, fix.devPath, unmapReconcileOpts{unexposed: true})
 			if err != nil {
 				t.Fatalf("reconcileShortVPDUnmap: %v", err)
 			}
@@ -402,7 +408,7 @@ func TestReconcileShortVPDUnmap_WriteErrorRollback(t *testing.T) {
 	h2 := newHarness(t)
 	fix2 := setupSysfsUnmapFixture(t, h2.root)
 	chmodForTest(t, fix2.provModePath, 0o200)
-	err = enableUnmapProvisioning(fix2.provModePath)
+	err = enableUnmapProvisioning(h2.ini.fs, fix2.provModePath)
 	if err == nil || !strings.Contains(err.Error(), "verify") {
 		t.Fatalf("unreadable provisioning_mode readback err = %v, want verify error", err)
 	}
@@ -510,8 +516,8 @@ func TestRescanReconcileShortVPDUnmap(t *testing.T) {
 	// Verify atomic restoration when kernel reverts mode to disabled during rescan.
 	writeFile(t, fix.provModePath, "disabled\n")
 	writeFile(t, fix.discardMaxPath, "2147483136\n")
-	pre := preRescanUnmapState{wasUnmap: true, discardMaxBytes: 1048576}
-	err = h.ini.reconcileShortVPDUnmap(s.SID, fix.lun(), fix.devPath, pre)
+	pre := preRescanUnmapState{wasUnmap: true, discardMaxBytes: 1048576, discardMaxHWBytes: 4294966784}
+	err = h.ini.reconcileShortVPDUnmap(s.SID, fix.lun(), fix.devPath, unmapReconcileOpts{pre: pre})
 	if err != nil {
 		t.Fatalf("atomic rescan restore: %v", err)
 	}
@@ -523,5 +529,393 @@ func TestRescanReconcileShortVPDUnmap(t *testing.T) {
 	}
 	if got := readFileT(t, fix.discardMaxPath); got != "1048576" {
 		t.Errorf("atomic rescan restore discard_max_bytes = %q, want 1048576", got)
+	}
+}
+
+type simKernelDiscardQueue struct {
+	t                 *testing.T
+	fix               sysfsUnmapFixture
+	lbs               uint64
+	granularity       uint64
+	preserveUserLimit bool
+
+	hwMaxBytes   uint64
+	userMaxBytes uint64
+	maxObserved  uint64
+}
+
+func newSimKernelDiscardQueue(t *testing.T, fix sysfsUnmapFixture, preserveUserLimit bool) *simKernelDiscardQueue {
+	t.Helper()
+	q := &simKernelDiscardQueue{
+		t:                 t,
+		fix:               fix,
+		lbs:               512,
+		granularity:       4096,
+		preserveUserLimit: preserveUserLimit,
+	}
+	q.writeDisabledState()
+	return q
+}
+
+func (q *simKernelDiscardQueue) hwUnmapLimit() uint64 {
+	return uint64(sdMaxWS16Blocks) * q.lbs
+}
+
+func (q *simKernelDiscardQueue) writeDisabledState() {
+	q.t.Helper()
+	q.hwMaxBytes = 0
+	writeFile(q.t, q.fix.provModePath, "disabled\n")
+	writeFile(q.t, q.fix.discardMaxPath, "0\n")
+	writeFile(q.t, q.fix.discardMaxHWPath, "0\n")
+	writeFile(q.t, q.fix.granularityPath, "0\n")
+}
+
+func (q *simKernelDiscardQueue) writeState(mode string, effective, hw, gran uint64) {
+	q.t.Helper()
+	writeFile(q.t, q.fix.provModePath, mode+"\n")
+	writeFile(q.t, q.fix.discardMaxPath, strconv.FormatUint(effective, 10)+"\n")
+	writeFile(q.t, q.fix.discardMaxHWPath, strconv.FormatUint(hw, 10)+"\n")
+	writeFile(q.t, q.fix.granularityPath, strconv.FormatUint(gran, 10)+"\n")
+	if effective > q.maxObserved {
+		q.maxObserved = effective
+	}
+}
+
+func (q *simKernelDiscardQueue) handleProvModeWrite(value string) error {
+	switch value {
+	case provisioningModeDisabled:
+		q.writeDisabledState()
+		return nil
+	case provisioningModeUnmap:
+		q.hwMaxBytes = q.hwUnmapLimit()
+		effective := q.hwMaxBytes
+		if q.preserveUserLimit && q.userMaxBytes > 0 && q.userMaxBytes < effective {
+			effective = q.userMaxBytes
+		} else if !q.preserveUserLimit {
+			q.userMaxBytes = 0
+		}
+		q.writeState(provisioningModeUnmap, effective, q.hwMaxBytes, q.granularity)
+		return nil
+	default:
+		return syscall.EINVAL
+	}
+}
+
+func (q *simKernelDiscardQueue) handleDiscardMaxWrite(value string) error {
+	if q.hwMaxBytes == 0 {
+		return syscall.EINVAL
+	}
+	val, err := strconv.ParseUint(value, 10, 64)
+	if err != nil {
+		return syscall.EINVAL
+	}
+	if val&(q.granularity-1) != 0 {
+		return syscall.EINVAL
+	}
+	q.userMaxBytes = val
+	effective := min(q.hwMaxBytes, val)
+	writeFile(q.t, q.fix.discardMaxPath, strconv.FormatUint(effective, 10)+"\n")
+	if effective > q.maxObserved {
+		q.maxObserved = effective
+	}
+	return nil
+}
+
+func (q *simKernelDiscardQueue) hook(path, value string) error {
+	switch path {
+	case q.fix.rescanPath:
+		writeFile(q.t, path, value)
+		q.writeDisabledState()
+		return nil
+	case q.fix.provModePath:
+		return q.handleProvModeWrite(value)
+	case q.fix.discardMaxPath:
+		return q.handleDiscardMaxWrite(value)
+	default:
+		return writeSysfsAttr(path, value)
+	}
+}
+
+func TestKernelPreservesUserDiscardLimit(t *testing.T) {
+	for _, tc := range []struct {
+		release string
+		want    bool
+	}{
+		{"5.15.0-100-generic", false},
+		{"6.1.120", false},
+		{"6.6.80-lts", false},
+		{"6.10.14", false},
+		{"6.11.0", true},
+		{"6.11.0-rc1", true},
+		{"6.11-rc1", true},
+		{"6.12.5-1-default", true},
+		{"7.0.0-1020-azure", true},
+		{"", false},
+		{"invalid", false},
+		{"6", false},
+		{"6.x", false},
+		{"+6.11.0", false},
+	} {
+		if got := kernelPreservesUserDiscardLimit(tc.release); got != tc.want {
+			t.Errorf("kernelPreservesUserDiscardLimit(%q) = %v, want %v", tc.release, got, tc.want)
+		}
+	}
+}
+
+func TestRescanReconcileShortVPDUnmap_Kernel611PreservesClampAtomically(t *testing.T) {
+	h := newHarness(t)
+	h.kernelRelease = "7.0.0-1020-azure"
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 2049, 1))
+	q := newSimKernelDiscardQueue(t, fix, true)
+	h.ini.fs.writeHook = q.hook
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
+		t.Fatalf("DeviceForLUN: %v", devErr)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != "1048576\n" {
+		t.Fatalf("after DeviceForLUN discard_max_bytes = %q, want 1048576\\n", got)
+	}
+
+	// Reset observed max before Rescan and ensure even with no O_EXCL conflict
+	// Rescan restores UNMAP atomically without exposing SD_MAX_WS16_BLOCKS.
+	q.maxObserved = 0
+	claimsBefore := h.nodes.claimCalls
+	if err := h.ini.Rescan(ctx, testTarget, h.params().Portal); err != nil {
+		t.Fatalf("Rescan: %v", err)
+	}
+	if h.nodes.claimCalls != claimsBefore {
+		t.Errorf("Rescan called claimExclusive (%d -> %d)", claimsBefore, h.nodes.claimCalls)
+	}
+	if q.maxObserved > 1048576 {
+		t.Errorf("Rescan observed uncapped discard window %d > 1048576", q.maxObserved)
+	}
+	if got := readFileT(t, fix.provModePath); got != "unmap\n" {
+		t.Errorf("after Rescan provisioning_mode = %q, want unmap\\n", got)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != "1048576\n" {
+		t.Errorf("after Rescan discard_max_bytes = %q, want 1048576\\n", got)
+	}
+}
+
+func TestRescanReconcileShortVPDUnmap_Kernel515SkipsNonAtomic(t *testing.T) {
+	h := newHarness(t)
+	h.kernelRelease = "5.15.0-100-generic"
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, 2049, 1))
+	q := newSimKernelDiscardQueue(t, fix, false)
+	h.ini.fs.writeHook = q.hook
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
+		t.Fatalf("DeviceForLUN: %v", devErr)
+	}
+	if got := readFileT(t, fix.discardMaxPath); got != "1048576\n" {
+		t.Fatalf("after DeviceForLUN discard_max_bytes = %q, want 1048576\\n", got)
+	}
+
+	// Simulate a non-exclusive raw block consumer (O_EXCL would not fail with
+	// busy=true). Because Linux 5.15 clobbers user discard limits on
+	// provisioning_mode write, Rescan must skip without calling claimExclusive.
+	h.nodes.busy = false
+	q.maxObserved = 0
+	claimsBefore := h.nodes.claimCalls
+	if err := h.ini.Rescan(ctx, testTarget, h.params().Portal); err != nil {
+		t.Fatalf("Rescan: %v", err)
+	}
+	if h.nodes.claimCalls != claimsBefore {
+		t.Errorf("Linux 5.15 Rescan called claimExclusive (%d -> %d)", claimsBefore, h.nodes.claimCalls)
+	}
+	if q.maxObserved != 0 {
+		t.Errorf("Linux 5.15 Rescan exposed discard limit %d, want 0", q.maxObserved)
+	}
+	if got := readFileT(t, fix.provModePath); got != "disabled\n" {
+		t.Errorf("Linux 5.15 Rescan provisioning_mode = %q, want disabled\\n", got)
+	}
+}
+
+func TestRescanReconcileShortVPDUnmap_Kernel515AllowsLargeTargetLimit(t *testing.T) {
+	h := newHarness(t)
+	h.kernelRelease = "5.15.0-100-generic"
+	h.start()
+	s, err := h.ini.Login(context.Background(), h.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h.root, "class", "scsi_host", "host11", "scan"), "")
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, sdMaxWS16Blocks, 1))
+	q := newSimKernelDiscardQueue(t, fix, false)
+	h.ini.fs.writeHook = q.hook
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, devErr := h.ini.DeviceForLUN(ctx, s, 0); devErr != nil {
+		t.Fatalf("DeviceForLUN: %v", devErr)
+	}
+	claimsBefore := h.nodes.claimCalls
+	if err := h.ini.Rescan(ctx, testTarget, h.params().Portal); err != nil {
+		t.Fatalf("Rescan: %v", err)
+	}
+	if h.nodes.claimCalls != claimsBefore {
+		t.Errorf("Rescan called claimExclusive (%d -> %d)", claimsBefore, h.nodes.claimCalls)
+	}
+	if got := readFileT(t, fix.provModePath); got != "unmap\n" {
+		t.Errorf("after Rescan provisioning_mode = %q, want unmap\\n", got)
+	}
+}
+
+func TestReconcileShortVPDUnmap_SkipsAdoptedOrExposedEvenWithoutOEXCL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Case 1: Adopted session (could already have an O_RDWR raw-block consumer
+	// from before plugin restart): DeviceForLUN must skip rather than relying on O_EXCL.
+	h1 := newHarness(t)
+	h1.kern.adoptExisting(3, 13, testTarget, testInitiator, sessionStateLoggedIn, connStateUp, h1.params().Portal)
+	h1.start()
+	s1, err := h1.ini.FindSession(testTarget, h1.params().Portal)
+	if err != nil || s1 == nil {
+		t.Fatalf("FindSession adopted: %+v, %v", s1, err)
+	}
+	hctl1 := mkSysfsLUN(t, h1.root, 3, 13, 0, "sdc", "8:32")
+	devDir1 := filepath.Join(h1.root, "class", "scsi_device", hctl1, "device")
+	provMode1 := filepath.Join(devDir1, "scsi_disk", hctl1, "provisioning_mode")
+	writeFile(t, filepath.Join(h1.root, "class", "scsi_host", "host13", "scan"), "")
+	writeFile(t, provMode1, "disabled\n")
+	writeBytes(t, filepath.Join(devDir1, "vpd_pgb2"), makeVPDPageB2(true))
+	writeBytes(t, filepath.Join(devDir1, "vpd_pgb0"), makeVPDPageB0(44, 40, 2049, 1))
+	writeFile(t, filepath.Join(devDir1, "block", "sdc", "queue", "logical_block_size"), "512\n")
+	writeFile(t, filepath.Join(devDir1, "block", "sdc", "queue", "discard_granularity"), "4096\n")
+	writeFile(t, filepath.Join(devDir1, "block", "sdc", "queue", "discard_max_bytes"), "0\n")
+	writeFile(t, filepath.Join(devDir1, "block", "sdc", "queue", "discard_max_hw_bytes"), "0\n")
+
+	if _, devErr := h1.ini.DeviceForLUN(ctx, s1, 0); devErr != nil {
+		t.Fatalf("adopted DeviceForLUN: %v", devErr)
+	}
+	if h1.nodes.claimCalls != 0 {
+		t.Errorf("adopted DeviceForLUN called claimExclusive %d times, want 0", h1.nodes.claimCalls)
+	}
+	if got := readFileT(t, provMode1); got != "disabled\n" {
+		t.Errorf("adopted DeviceForLUN provisioning_mode = %q, want disabled\\n", got)
+	}
+
+	// Case 2: Second DeviceForLUN after the LUN was already exposed must skip
+	// without calling claimExclusive even if provisioning_mode reverted to disabled.
+	h2 := newHarness(t)
+	h2.start()
+	s2, err := h2.ini.Login(ctx, h2.params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(h2.root, "class", "scsi_host", "host11", "scan"), "")
+	fix2 := setupSysfsUnmapFixture(t, h2.root)
+	writeBytes(t, fix2.pgb0Path, makeVPDPageB0(44, 40, 2049, 1))
+	if _, devErr := h2.ini.DeviceForLUN(ctx, s2, 0); devErr != nil {
+		t.Fatalf("first DeviceForLUN: %v", devErr)
+	}
+	writeFile(t, fix2.provModePath, "disabled\n")
+	claimsAfterFirst := h2.nodes.claimCalls
+	if _, devErr := h2.ini.DeviceForLUN(ctx, s2, 0); devErr != nil {
+		t.Fatalf("second DeviceForLUN: %v", devErr)
+	}
+	if h2.nodes.claimCalls != claimsAfterFirst {
+		t.Errorf("second DeviceForLUN called claimExclusive (%d -> %d)", claimsAfterFirst, h2.nodes.claimCalls)
+	}
+	if got := readFileT(t, fix2.provModePath); got != "disabled\n" {
+		t.Errorf("second DeviceForLUN provisioning_mode = %q, want disabled\\n", got)
+	}
+}
+
+type rescanWithoutProvenClampCase struct {
+	name              string
+	preMaxBytes       string
+	preMaxHWBytes     string
+	targetMaxUnmapLBA uint32
+}
+
+func runSkipsWithoutProvenUserClampCase(t *testing.T, tc rescanWithoutProvenClampCase) {
+	t.Helper()
+	h := newHarness(t)
+	h.kernelRelease = "7.0.0-1020-azure"
+	h.start()
+	if _, err := h.ini.Login(context.Background(), h.params()); err != nil {
+		t.Fatal(err)
+	}
+	fix := setupSysfsUnmapFixture(t, h.root)
+	writeBytes(t, fix.pgb0Path, makeVPDPageB0(44, 40, tc.targetMaxUnmapLBA, 1))
+	writeFile(t, fix.provModePath, "unmap\n")
+	writeFile(t, fix.discardMaxPath, tc.preMaxBytes)
+	if tc.preMaxHWBytes == "" {
+		if err := os.Remove(fix.discardMaxHWPath); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		writeFile(t, fix.discardMaxHWPath, tc.preMaxHWBytes)
+	}
+	// Simulate rescan resetting provisioning_mode to disabled on write.
+	h.ini.fs.writeHook = func(path, value string) error {
+		if path == fix.rescanPath {
+			writeFile(t, path, value)
+			writeFile(t, fix.provModePath, "disabled\n")
+			writeFile(t, fix.discardMaxPath, "0\n")
+			return nil
+		}
+		return writeSysfsAttr(path, value)
+	}
+
+	if err := h.ini.Rescan(context.Background(), testTarget, h.params().Portal); err != nil {
+		t.Fatalf("Rescan: %v", err)
+	}
+	if h.nodes.claimCalls != 0 {
+		t.Errorf("claimCalls = %d, want 0", h.nodes.claimCalls)
+	}
+	if got := readFileT(t, fix.provModePath); got != "disabled\n" {
+		t.Errorf("provisioning_mode = %q, want disabled\\n", got)
+	}
+}
+
+func TestRescanReconcileShortVPDUnmap_SkipsWithoutProvenUserClamp(t *testing.T) {
+	for _, tc := range []rescanWithoutProvenClampCase{
+		{
+			name:              "discard_max_bytes equals hw limit (no proven user clamp)",
+			preMaxBytes:       "4294966784\n",
+			preMaxHWBytes:     "4294966784\n",
+			targetMaxUnmapLBA: 2049,
+		},
+		{
+			name:              "target unmap limit shrank below pre-rescan clamp",
+			preMaxBytes:       "2097152\n",
+			preMaxHWBytes:     "4294966784\n",
+			targetMaxUnmapLBA: 2049, // Target limit is 1049088 bytes, smaller than 2097152.
+		},
+		{
+			name:              "missing discard_max_hw_bytes",
+			preMaxBytes:       "1048576\n",
+			preMaxHWBytes:     "",
+			targetMaxUnmapLBA: 2049,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runSkipsWithoutProvenUserClampCase(t, tc)
+		})
 	}
 }

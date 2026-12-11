@@ -97,7 +97,8 @@ func (s *sysfsSession) healthy() bool {
 }
 
 type sysfs struct {
-	root string
+	root      string
+	writeHook func(path, value string) error
 }
 
 func (f sysfs) path(elem ...string) string {
@@ -391,7 +392,10 @@ func (f sysfs) scsiDeviceState(hctl string) (string, error) {
 	return readTrimmed(f.path("class", "scsi_device", hctl, "device", "state"))
 }
 
-func (sysfs) writeAttr(path, value string) error {
+func (f sysfs) writeAttr(path, value string) error {
+	if f.writeHook != nil {
+		return f.writeHook(path, value)
+	}
 	fh, err := os.OpenFile(path, os.O_WRONLY, 0) //nolint:gosec // sysfs attribute
 	if err != nil {
 		return fmt.Errorf("write %q to %s: %w", value, path, err)
@@ -405,6 +409,13 @@ func (sysfs) writeAttr(path, value string) error {
 		return fmt.Errorf("write %q to %s: %w", value, path, err)
 	}
 	return nil
+}
+
+func (f sysfs) writeAttrTrunc(path, value string) error {
+	if f.writeHook != nil {
+		return f.writeHook(path, value)
+	}
+	return writeSysfsAttr(path, value)
 }
 
 // scanHost asks the SCSI midlayer to scan one LUN on a host.  The software
