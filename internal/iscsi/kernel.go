@@ -158,4 +158,8 @@ type devNodes interface {
 	// cannot be opened (ENXIO, ENODEV, ENOMEDIUM) is reported through
 	// missing; any other failure is an error.
 	flush(path string) (missing string, err error)
+	// claimExclusive opens path with O_EXCL so no mount or other exclusive
+	// holder can issue discard I/O while sysfs UNMAP limits are configured.
+	// busy is true when the device is already exclusively held (EBUSY).
+	claimExclusive(path string) (release func() error, busy bool, err error)
 }

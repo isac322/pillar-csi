@@ -269,6 +269,7 @@ func sessionFromSysfs(ss *sysfsSession) (*session, error) {
 	s := newSession(sessionKey{target: ss.TargetName, portal: portal}, p)
 	//nolint:gosec // G115: sysfs ids are the kernel's uint32 sid, cid and host_no.
 	s.sid, s.cid, s.hostNo = uint32(ss.SID), uint32(c.CID), uint32(ss.HostNo)
+	s.adopted = true
 	s.phase = phaseEstablished
 	// Unknown kernel conn state: always STOP_CONN(RECOVER) before re-binding.
 	s.needStop = true

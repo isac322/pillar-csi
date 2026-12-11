@@ -38,9 +38,19 @@ func NewInitiator(opts Options) (*Initiator, error) {
 		openKernel: func(handle uint64) (kernelConn, error) {
 			return openNetlink(opts.NetlinkNetnsPath, handle, opts.Logger.WithName("iscsi-netlink"))
 		},
-		dial:     dialTCP,
-		devNodes: mknodDevNodes{},
+		dial:          dialTCP,
+		devNodes:      mknodDevNodes{},
+		kernelRelease: hostKernelRelease,
 	})
+}
+
+func hostKernelRelease() (string, error) {
+	var uts unix.Utsname
+	err := unix.Uname(&uts)
+	if err != nil {
+		return "", fmt.Errorf("uname: %w", err)
+	}
+	return unix.ByteSliceToString(uts.Release[:]), nil
 }
 
 // Available returns nil when the kernel software iSCSI transport
@@ -174,4 +184,21 @@ func (mknodDevNodes) flush(path string) (string, error) {
 		return "", fmt.Errorf("close %s: %w", path, closeErr)
 	}
 	return "", nil
+}
+
+func (mknodDevNodes) claimExclusive(path string) (release func() error, busy bool, err error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_EXCL|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.EBUSY) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("claim %s exclusively: %w", path, err)
+	}
+	return func() error {
+		closeErr := unix.Close(fd)
+		if closeErr != nil {
+			return fmt.Errorf("release exclusive claim on %s: %w", path, closeErr)
+		}
+		return nil
+	}, false, nil
 }

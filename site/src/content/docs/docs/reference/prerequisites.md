@@ -136,6 +136,8 @@ Set filesystem options under `spec.filesystem` of a `PillarStorageClass`, or per
 
 The node formats a new block volume with only the on-disk features that Linux 5.15 can mount. NFS datasets are never formatted.
 
+For iSCSI thin provisioning against storage nodes affected by the Linux 6.19–7.0.0 truncated Block Limits VPD regression (fixed in upstream commit `aa4c3f7f1c68`), worker nodes need Linux 6.11 or later when the backing device's `MAXIMUM UNMAP LBA COUNT` is below `8388607` blocks. See [Configure iSCSI](/docs/how-to/configure-iscsi/).
+
 ## Network ports
 
 | Port | Protocol | Listener | Clients | Configured by |

@@ -592,6 +592,16 @@ type fakeDevNodes struct {
 	kern *fakeKernel
 	// flushErr, when set, fails every flush.
 	flushErr error
+	// busy makes claimExclusive report EBUSY (already mounted/held).
+	busy bool
+	// claimErr, when set, fails every claimExclusive.
+	claimErr error
+	// claimCalls counts claimExclusive invocations.
+	claimCalls int
+	// activeClaims tracks currently open exclusive claims.
+	activeClaims int
+	// claimHook runs after a successful claimExclusive while the claim is held.
+	claimHook func()
 }
 
 func (f *fakeDevNodes) flush(path string) (string, error) {
@@ -634,6 +644,32 @@ func (f *fakeDevNodes) ensure(path string, major, minor uint32) (bool, error) {
 	return true, os.WriteFile(path, nil, 0o600)
 }
 
+func (f *fakeDevNodes) claimExclusive(_ string) (release func() error, busy bool, err error) {
+	f.mu.Lock()
+	f.claimCalls++
+	if f.claimErr != nil {
+		claimErr := f.claimErr
+		f.mu.Unlock()
+		return nil, false, claimErr
+	}
+	if f.busy || f.activeClaims > 0 {
+		f.mu.Unlock()
+		return nil, true, nil
+	}
+	f.activeClaims++
+	hook := f.claimHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return func() error {
+		f.mu.Lock()
+		f.activeClaims--
+		f.mu.Unlock()
+		return nil
+	}, false, nil
+}
+
 const (
 	testPrefix    = "iqn.2026-01.com.bhyoo.pillar-csi:"
 	testInitiator = "iqn.2026-01.com.bhyoo.pillar-csi:node.a"
@@ -641,20 +677,30 @@ const (
 )
 
 type harness struct {
-	t      *testing.T
-	root   string
-	dev    string
-	tgt    *fakeTarget
-	kern   *fakeKernel
-	dialer *fakeDialer
-	nodes  *fakeDevNodes
-	ini    *Initiator
+	t             *testing.T
+	root          string
+	dev           string
+	tgt           *fakeTarget
+	kern          *fakeKernel
+	dialer        *fakeDialer
+	nodes         *fakeDevNodes
+	kernelRelease string
+	kernelErr     error
+	ini           *Initiator
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	root, dev := t.TempDir(), t.TempDir()
-	h := &harness{t: t, root: root, dev: dev, tgt: newFakeTarget(), dialer: &fakeDialer{}, nodes: &fakeDevNodes{}}
+	h := &harness{
+		t:             t,
+		root:          root,
+		dev:           dev,
+		tgt:           newFakeTarget(),
+		dialer:        &fakeDialer{},
+		nodes:         &fakeDevNodes{},
+		kernelRelease: "7.0.0-test",
+	}
 	h.kern = newFakeKernel(t, root, h.tgt)
 	h.kern.watchDeletes()
 	h.nodes.kern = h.kern
@@ -665,11 +711,12 @@ func newHarness(t *testing.T) *harness {
 		InitiatorIQN:          testInitiator,
 		RecoveryRetryInterval: 10 * time.Millisecond,
 	}, deps{
-		openKernel:   func(uint64) (kernelConn, error) { return h.kern, nil },
-		dial:         h.dialer.dial,
-		devNodes:     h.nodes,
-		scanInterval: time.Hour,
-		pollInterval: 5 * time.Millisecond,
+		openKernel:    func(uint64) (kernelConn, error) { return h.kern, nil },
+		dial:          h.dialer.dial,
+		devNodes:      h.nodes,
+		kernelRelease: func() (string, error) { return h.kernelRelease, h.kernelErr },
+		scanInterval:  time.Hour,
+		pollInterval:  5 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)

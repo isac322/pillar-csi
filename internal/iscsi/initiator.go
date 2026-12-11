@@ -59,11 +59,12 @@ const (
 
 // deps are the injectable environment of an Initiator.
 type deps struct {
-	openKernel   func(handle uint64) (kernelConn, error)
-	dial         dialFunc
-	devNodes     devNodes
-	scanInterval time.Duration
-	pollInterval time.Duration
+	openKernel    func(handle uint64) (kernelConn, error)
+	dial          dialFunc
+	devNodes      devNodes
+	kernelRelease func() (string, error)
+	scanInterval  time.Duration
+	pollInterval  time.Duration
 }
 
 type phase int
@@ -105,6 +106,9 @@ type session struct {
 	// Guarded by Initiator.mu.
 	sid, cid, hostNo uint32
 	registered       bool
+	adopted          bool
+	exposedLUNs      map[int]bool
+	lunLocks         map[int]opLock
 	phase            phase
 	cancelRecovery   context.CancelFunc
 
@@ -123,13 +127,15 @@ type session struct {
 
 func newSession(key sessionKey, p SessionParams) *session {
 	return &session{
-		op:       make(opLock, 1),
-		key:      key,
-		params:   p,
-		isid:     deriveISID(p.InitiatorIQN, key.target, key.portal),
-		devNodes: map[string]struct{}{},
-		pduCh:    make(chan []byte, 8),
-		errCh:    make(chan uint32, 8),
+		op:          make(opLock, 1),
+		key:         key,
+		params:      p,
+		isid:        deriveISID(p.InitiatorIQN, key.target, key.portal),
+		exposedLUNs: map[int]bool{},
+		lunLocks:    map[int]opLock{},
+		devNodes:    map[string]struct{}{},
+		pduCh:       make(chan []byte, 8),
+		errCh:       make(chan uint32, 8),
 	}
 }
 
@@ -919,7 +925,7 @@ func (i *Initiator) DeviceForLUN(ctx context.Context, s *Session, lun int) (stri
 			}
 			lastScan = time.Now()
 		}
-		dev, obs, err := i.probeLUN(s, lun)
+		dev, obs, err := i.probeLUN(ctx, s, lun)
 		if err != nil {
 			return "", err
 		}
@@ -937,17 +943,56 @@ func (i *Initiator) DeviceForLUN(ctx context.Context, s *Session, lun int) (stri
 
 // probeLUN returns the device path when the LUN is ready, or a description
 // of what is still missing.
-func (i *Initiator) probeLUN(s *Session, lun int) (path, missing string, err error) {
+func (i *Initiator) probeLUN(ctx context.Context, s *Session, lun int) (path, missing string, err error) {
 	devs, err := i.fs.sessionLUNs(s.SID)
 	if err != nil {
 		return "", "", err
 	}
 	for _, d := range devs {
 		if d.LUN == lun {
-			return i.probeDevice(s, lun, d)
+			return i.probeDevice(ctx, s, lun, d)
 		}
 	}
 	return "", "no SCSI device for the LUN yet", nil
+}
+
+func (i *Initiator) lockLUN(ctx context.Context, sid uint32, lun int) (func(), error) {
+	i.mu.Lock()
+	var l opLock
+	if s := i.bySID[sid]; s != nil {
+		l = s.lunLocks[lun]
+		if l == nil {
+			l = make(opLock, 1)
+			s.lunLocks[lun] = l
+		}
+	}
+	i.mu.Unlock()
+	if l == nil {
+		return func() {}, nil
+	}
+	err := l.lock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("serialize LUN %d of session %d: %w", lun, sid, err)
+	}
+	return l.unlock, nil
+}
+
+func (i *Initiator) isUnexposedLUN(sid uint32, lun int) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	s := i.bySID[sid]
+	if s == nil || s.adopted {
+		return false
+	}
+	return !s.exposedLUNs[lun]
+}
+
+func (i *Initiator) markLUNExposed(sid uint32, lun int) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if s := i.bySID[sid]; s != nil {
+		s.exposedLUNs[lun] = true
+	}
 }
 
 // probeDevice checks one SCSI device of the LUN and ensures its block
@@ -955,7 +1000,9 @@ func (i *Initiator) probeLUN(s *Session, lun int) (path, missing string, err err
 // the node can be opened with a non-zero capacity: sysfs exposes the disk
 // while the kernel is still registering it, and a probe in that window
 // (blkid before mkfs) cannot tell an unopenable disk from a blank one.
-func (i *Initiator) probeDevice(s *Session, lun int, d lunDevice) (path, missing string, err error) {
+func (i *Initiator) probeDevice(
+	ctx context.Context, s *Session, lun int, d lunDevice,
+) (path, missing string, err error) {
 	if d.Block == "" {
 		return "", "SCSI device " + d.HCTL + " has no block device yet", nil
 	}
@@ -980,6 +1027,20 @@ func (i *Initiator) probeDevice(s *Session, lun int, d lunDevice) (path, missing
 	if missing != "" {
 		return "", missing, nil
 	}
+	//nolint:gosec // G115: kernel session ids are uint32.
+	sid := uint32(s.SID)
+	unlock, err := i.lockLUN(ctx, sid, lun)
+	if err != nil {
+		return "", "", fmt.Errorf("reconcile UNMAP for LUN %d of session %d (%s): %w", lun, s.SID, d.HCTL, err)
+	}
+	defer unlock()
+	err = i.reconcileShortVPDUnmap(s.SID, d, path, unmapReconcileOpts{
+		unexposed: i.isUnexposedLUN(sid, lun),
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("reconcile UNMAP for LUN %d of session %d (%s): %w", lun, s.SID, d.HCTL, err)
+	}
+	i.markLUNExposed(sid, lun)
 	return path, "", nil
 }
 
@@ -1009,26 +1070,34 @@ func (i *Initiator) ensureDevNode(sid int, d lunDevice) (string, error) {
 	return path, nil
 }
 
-// Rescan re-reads the capacity of every LUN of the session.
-func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal) error {
+func (i *Initiator) rescanSessionLUNs(targetIQN string, portal Portal) (uint32, []lunDevice, error) {
 	err := i.running()
 	if err != nil {
-		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
 	}
 	s, err := i.lookup(sessionKey{target: targetIQN, portal: portal.normalized()})
 	if err != nil {
-		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
 	}
 	if s == nil {
-		return fmt.Errorf("rescan target %s at %s: no iSCSI session", targetIQN, portal)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: no iSCSI session", targetIQN, portal)
 	}
 	sid, _, _ := i.ids(s)
 	devs, err := i.fs.sessionLUNs(int(sid))
 	if err != nil {
-		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
 	}
 	if len(devs) == 0 {
-		return fmt.Errorf("rescan target %s at %s: session %d has no SCSI devices", targetIQN, portal, sid)
+		return 0, nil, fmt.Errorf("rescan target %s at %s: session %d has no SCSI devices", targetIQN, portal, sid)
+	}
+	return sid, devs, nil
+}
+
+// Rescan re-reads the capacity of every LUN of the session.
+func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal) error {
+	sid, devs, err := i.rescanSessionLUNs(targetIQN, portal)
+	if err != nil {
+		return err
 	}
 	var errs []error
 	for _, d := range devs {
@@ -1036,12 +1105,60 @@ func (i *Initiator) Rescan(ctx context.Context, targetIQN string, portal Portal)
 		if ctxErr != nil {
 			return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, ctxErr)
 		}
-		err = i.fs.rescanDevice(d.HCTL)
+		err = i.rescanLUN(ctx, sid, targetIQN, portal, d)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err))
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...) //nolint:wrapcheck // multi-error is already wrapped per item
+}
+
+// RescanLUN re-reads the capacity of a single LUN on the session so expanding
+// one volume does not fail because of or mutate an unrelated LUN.
+func (i *Initiator) RescanLUN(ctx context.Context, targetIQN string, portal Portal, lun int) error {
+	if lun < 0 {
+		return fmt.Errorf("rescan LUN %d of target %s at %s: negative LUN", lun, targetIQN, portal)
+	}
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
+		return fmt.Errorf("rescan LUN %d of target %s at %s: %w", lun, targetIQN, portal, ctxErr)
+	}
+	sid, devs, err := i.rescanSessionLUNs(targetIQN, portal)
+	if err != nil {
+		return err
+	}
+	for _, d := range devs {
+		if d.LUN == lun {
+			return i.rescanLUN(ctx, sid, targetIQN, portal, d)
+		}
+	}
+	return fmt.Errorf("rescan LUN %d of target %s at %s: session %d has no SCSI device for LUN %d",
+		lun, targetIQN, portal, sid, lun)
+}
+
+func (i *Initiator) rescanLUN(
+	ctx context.Context, sid uint32, targetIQN string, portal Portal, d lunDevice,
+) error {
+	unlock, err := i.lockLUN(ctx, sid, d.LUN)
+	if err != nil {
+		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+	}
+	defer unlock()
+
+	pre := readPreRescanUnmapState(i.fs, d)
+	err = i.fs.rescanDevice(d.HCTL)
+	if err != nil {
+		return fmt.Errorf("rescan target %s at %s: %w", targetIQN, portal, err)
+	}
+	var devPath string
+	if d.Block != "" {
+		devPath = filepath.Join(i.opts.DevRoot, d.Block)
+	}
+	err = i.reconcileShortVPDUnmap(int(sid), d, devPath, unmapReconcileOpts{pre: pre})
+	if err != nil {
+		return fmt.Errorf("reconcile UNMAP for %s (%s) after rescan: %w", targetIQN, d.HCTL, err)
+	}
+	return nil
 }
 
 // SetLoginParams sets the login timeout and CHAP credentials the session
