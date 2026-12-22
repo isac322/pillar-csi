@@ -91,11 +91,11 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
 
       - name: Build devcontainer with frozen features
         run: >-
-          npx --yes --package @devcontainers/cli@0.92.0 devcontainer build
+          npx --yes --package @devcontainers/cli@0.93.0 devcontainer build
           --workspace-folder .
           --frozen-lockfile
           --no-cache
@@ -184,9 +184,9 @@ jobs:
           key: lint-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml') }}
 
       - name: Run linter
-        uses: golangci/golangci-lint-action@v9.3.0
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
-          version: v2.15.0
+          version: v2.16.0
 
   test:
     name: Test

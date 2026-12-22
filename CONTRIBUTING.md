@@ -6,9 +6,9 @@ Report security problems privately as described in [SECURITY.md](SECURITY.md), n
 
 ## Development setup
 
-You need Go 1.27.4 (see [go.mod](go.mod)), `make`, and Docker for the end-to-end tests. The Makefile downloads its other tools (controller-gen, golangci-lint, buf, envtest, ginkgo) into `./bin` on first use. Run `make help` to list every target.
+You need Go 1.27.5 (see [go.mod](go.mod)), `make`, and Docker for the end-to-end tests. The Makefile downloads its other tools (controller-gen, golangci-lint, buf, envtest, ginkgo) into `./bin` on first use. Run `make help` to list every target.
 
-Dependency updates target the newest compatible stable releases under the existing module paths. Keep `github.com/google/cel-go` at v0.31.0, the last release on the old path; v0.32.0 uses `cel.dev/cel-go`. Kubernetes v0.37.3 requires SMD/v6 schema types, with `sigs.k8s.io/structured-merge-diff/v6` kept at v6.4.2. kube-openapi's SMD/v7 migration landed in [upstream PR #636](https://github.com/kubernetes/kube-openapi/pull/636) on September 4, making newer revisions type-incompatible with Kubernetes v0.37.3. Keep kube-openapi `v0.0.0-20260821135717-be32def86098`, the latest compatible baseline.
+Dependency updates target the newest compatible stable releases under the existing module paths. Keep `github.com/google/cel-go` at v0.31.0, the last release on the old path; v0.32.0 uses `cel.dev/cel-go`. Keep the `k8s.io/*` modules on the v0.37 line until controller-runtime ships a release built for v0.38: v0.38 uses SMD/v7 types, and the fake client in controller-runtime v0.25.3 only compiles against SMD/v6. Kubernetes v0.37.4 requires SMD/v6 schema types, with `sigs.k8s.io/structured-merge-diff/v6` kept at v6.4.2. kube-openapi's SMD/v7 migration landed in [upstream PR #636](https://github.com/kubernetes/kube-openapi/pull/636) on September 4, making newer revisions type-incompatible with Kubernetes v0.37.4. Keep kube-openapi `v0.0.0-20260821135717-be32def86098`, the latest compatible baseline.
 
 For the docs site, use the Node version pinned in `.github/workflows/pages.yml`. Update direct npm dependencies to their latest stable releases and refresh the lockfile within upstream dependency ranges. Keep required older transitive versions, such as Babel 7 for magicast; do not force incompatible majors with overrides. Exclude prereleases even when a registry's `latest` tag points to one.
 
@@ -21,7 +21,7 @@ make lint        # golangci-lint
 With Node.js and Docker available, build the devcontainer using the same pinned CLI and feature lockfile as CI:
 
 ```sh
-npx --yes --package @devcontainers/cli@0.92.0 devcontainer build \
+npx --yes --package @devcontainers/cli@0.93.0 devcontainer build \
   --workspace-folder . --frozen-lockfile --no-cache
 ```
 
@@ -80,7 +80,7 @@ Docker suite tests run serially by default. `PILLAR_E2E_PARALLEL=true make test-
 
 Daily E2E enables this opt-in in each isolated topology job. Local Docker suite runs remain serial unless `PILLAR_E2E_PARALLEL=true` is set.
 
-Local `make test-docker-e2e` runs keep the nested Docker's pulled images, BuildKit cache (including the Go build cache mount), and the harness's Go module and build caches in Compose volumes, so a rerun rebuilds only what changed. Each run still starts and ends without Kind clusters, containers, networks, or E2E-owned host storage state. Base image tags such as `golang:1.27.4-alpine3.24` are not re-pulled while cached; run `make clean-docker-e2e-cache` to drop every cache and start from scratch. CI runners start with empty volumes.
+Local `make test-docker-e2e` runs keep the nested Docker's pulled images, BuildKit cache (including the Go build cache mount), and the harness's Go module and build caches in Compose volumes, so a rerun rebuilds only what changed. Each run still starts and ends without Kind clusters, containers, networks, or E2E-owned host storage state. Base image tags such as `golang:1.27.5-alpine3.25` are not re-pulled while cached; run `make clean-docker-e2e-cache` to drop every cache and start from scratch. CI runners start with empty volumes.
 
 External Storage E2E uses four workers when invoked by the CI and Daily callers; the reusable workflow defaults to two workers when called standalone. Local defaults remain one worker and 5 GiB. On a Linux host with the required storage modules, set `VG_SIZE=15G` when bootstrapping and `GINKGO_PROCS=2` when running `make test-external-e2e` to use the reusable-workflow settings locally. Parallel execution uses the matching Ginkgo binary from the upstream Kubernetes test bundle and keeps the same focus and skip filters.
 

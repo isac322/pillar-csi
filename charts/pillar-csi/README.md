@@ -126,15 +126,15 @@ Kubernetes: `>=1.24.0-0`
 | installCRDs | bool | `true` | Install CRDs as part of the Helm release. Set to false when managing CRDs separately (e.g. via GitOps or a dedicated CRD chart). CRDs are annotated with helm.sh/resource-policy: keep so they are never deleted on chart uninstall. |
 | metrics.agent.port | int | `9501` | pillar-agent /metrics port. Bound to the host IP when agent.hostNetwork is true. |
 | metrics.controller.secure | bool | `true` | HTTPS + TokenReview/SubjectAccessReview on the controller endpoint (binary default). false passes --metrics-secure=false (plain HTTP). |
-| metrics.enabled | bool | `false` |  |
+| metrics.enabled | bool | `false` | Serve pillar-agent and pillar-node /metrics and the CSI sidecars' --http-endpoint. The controller endpoint (controller.metricsPort) is always served. |
 | metrics.node.port | int | `9502` | pillar-node /metrics port. Bound to the host IP when node.hostNetwork is true. |
 | metrics.podMonitor.enabled | bool | `false` | Render prometheus-operator PodMonitors (requires monitoring.coreos.com/v1). |
 | metrics.podMonitor.interval | string | `""` | Scrape interval override. Defaults to the Prometheus global scrape interval. |
 | metrics.podMonitor.labels | object | `{}` | Additional labels added to every PodMonitor (e.g. the Prometheus podMonitorSelector). |
 | metrics.podMonitor.scrapeTimeout | string | `""` | Scrape timeout override. Defaults to the Prometheus global scrape timeout. |
-| metrics.sidecars.attacherPort | int | `8091` |  |
-| metrics.sidecars.provisionerPort | int | `8090` |  |
-| metrics.sidecars.resizerPort | int | `8092` |  |
+| metrics.sidecars.attacherPort | int | `8091` | csi-attacher --http-endpoint port (container port `attacher-metrics`). |
+| metrics.sidecars.provisionerPort | int | `8090` | csi-provisioner --http-endpoint port (container port `provisioner-metrics`). |
+| metrics.sidecars.resizerPort | int | `8092` | csi-resizer --http-endpoint port (container port `resizer-metrics`). |
 | mtls.certDir | string | `"/etc/pillar-csi/mtls"` | Path inside controller and agent containers where the cert Secret is mounted. Templates expose this via the pillar-csi.mtls.certDir helper. |
 | mtls.certManager.duration | string | `"2160h"` | Certificate lifetime; cert-manager renews "renewBefore" the expiry. |
 | mtls.certManager.enabled | bool | `false` | If true the chart renders a cert-manager Issuer plus two Certificate resources that produce Secrets named "&lt;fullname>-controller-mtls" and "&lt;fullname>-agent-mtls". Requires cert-manager CRDs in the cluster. |

@@ -324,7 +324,7 @@ Docker-in-Docker(DinD) 또는 Kind 지원 러너가 없으면 실행 불가.
 
 | 항목 | 버전 / 사양 | 비고 |
 |------|------------|------|
-| Go 빌드 도구체인 | 1.27.4+ | `go test ./test/e2e/ -v` 실행 |
+| Go 빌드 도구체인 | 1.27.5+ | `go test ./test/e2e/ -v` 실행 |
 | OS | Linux (amd64/arm64) 또는 macOS | tmpfs/tmpdir 지원 필요 |
 | RAM | 512 MiB 이상 | 동시 테스트 고루틴 수용 |
 | 디스크 | 200 MiB 여유 공간 | `t.TempDir()` 임시 파일 |
@@ -341,7 +341,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
       - name: Run In-Process E2E Tests
         run: |
@@ -361,7 +361,7 @@ jobs:
 ```yaml
 e2e-inprocess:
   stage: test
-  image: golang:1.27.4-trixie
+  image: golang:1.27.5-trixie
   script:
     - go test ./test/e2e/ -v -timeout 120s -count=1
   artifacts:
@@ -447,7 +447,7 @@ Kubernetes API 서버와 etcd의 실제 동작(CRD 검증 웹훅, RBAC, 어드�
 | kubectl | v1.29+ | CRD/RBAC 설치 및 검증 |
 | pillar-csi 이미지 | `example.com/pillar-csi:v0.0.1` | `make docker-build` 후 `kind load` |
 | cert-manager | v1.14+ (선택) | `CERT_MANAGER_INSTALL_SKIP=true`로 스킵 가능 |
-| Go 빌드 도구체인 | 1.27.4+ | mock agent 컴파일 및 테스트 실행 |
+| Go 빌드 도구체인 | 1.27.5+ | mock agent 컴파일 및 테스트 실행 |
 
 #### GitHub Actions — 유형 A-Kind 설정 예시
 
@@ -460,7 +460,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
       - name: Create Kind cluster
         uses: helm/kind-action@v1.15.2
@@ -476,7 +476,7 @@ jobs:
         run: make install
       - name: Install cert-manager (선택)
         run: |
-          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.2/cert-manager.yaml
+          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml
           kubectl rollout status deployment/cert-manager -n cert-manager --timeout=120s
       - name: Run Kind+Mock E2E Tests
         run: |
@@ -5725,7 +5725,7 @@ self-hosted 러너 또는 전용 스테이징 서버가 필요하다.
 | external-snapshotter | v7+ (F16) | VolumeSnapshot CRD 및 controller |
 | pillar-csi 이미지 | 로컬 빌드 | `make docker-build IMG=...` |
 | 루트 권한 | `sudo` 또는 직접 root | F8.1–F12.2, F24.1–F24.2, F26.1–F26.2 |
-| Go 빌드 도구체인 | 1.27.4+ | 테스트 컴파일 |
+| Go 빌드 도구체인 | 1.27.5+ | 테스트 컴파일 |
 
 #### Self-Hosted 러너 구성 예시 (GitHub Actions)
 
@@ -5751,7 +5751,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: Setup ZFS pool
         run: |
           sudo modprobe zfs nvmet nvmet-tcp nvme-tcp
@@ -8070,7 +8070,7 @@ agent 재시작 복구(ReconcileState)를 검증하고 싶다
 
 | 항목 | 요구사항 | 설명 |
 |------|---------|------|
-| Go 버전 | 1.27.4+ | `go test ./test/e2e/ -v` 실행 |
+| Go 버전 | 1.27.5+ | `go test ./test/e2e/ -v` 실행 |
 | 운영체제 | Linux (amd64/arm64) 또는 macOS | tmpfs 디렉터리 지원 필요 |
 | root 권한 | 불필요 | mount(8), modprobe 없음 |
 | 커널 모듈 | 불필요 | nvmet, nvme-tcp 모듈 없음 |
@@ -8089,7 +8089,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # mockAgentServer 사용 (E1-E8, E11-E17)
@@ -8112,7 +8112,7 @@ jobs:
 ```yaml
 e2e-mock-agent:
   stage: test
-  image: golang:1.27.4-trixie
+  image: golang:1.27.5-trixie
   script:
     # 빌드 태그 없음 — mock agent 모드가 기본
     - go test ./test/e2e/ -v -timeout 180s -count=1
