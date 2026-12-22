@@ -142,6 +142,7 @@ const tocLinks = new Map([...document.querySelectorAll<HTMLAnchorElement>('[data
 if (tocLinks.size) {
 	const toc = document.querySelector<HTMLElement>('.d-toc');
 	const heads = [...tocLinks.keys()].map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[];
+	const peg = document.querySelector<HTMLElement>('[data-toc-peg]');
 	let last: HTMLAnchorElement | undefined;
 	const onScroll = () => {
 		let current = heads[0];
@@ -152,6 +153,7 @@ if (tocLinks.size) {
 			const lt = link.getBoundingClientRect().top - toc.getBoundingClientRect().top;
 			if (lt < 0 || lt > toc.clientHeight - link.offsetHeight) revealIn(toc, link, 1 / 3);
 		}
+		if (link && link !== last) peg?.style.setProperty('--peg', `${(link.parentElement as HTMLElement).offsetTop}px`);
 		last = link;
 	};
 	addEventListener('scroll', onScroll, { passive: true });

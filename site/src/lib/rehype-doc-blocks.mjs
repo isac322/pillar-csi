@@ -18,7 +18,9 @@ function breakableCode(td) {
 		});
 	});
 }
-/** Wrap tables for horizontal scroll and give code blocks a label strip + copy button. */
+const isAnchor = (c) => c.tagName === 'a' && c.properties?.className?.includes('heading-anchor');
+
+/** Wrap tables for horizontal scroll, label code blocks, and set numbered headings as booklet steps. */
 export default function rehypeDocBlocks() {
 	return (tree) => {
 		visit(tree, 'element', (node, index, parent) => {
@@ -35,6 +37,26 @@ export default function rehypeDocBlocks() {
 					properties: { className: ['table-wrap'], tabIndex: 0, role: 'region', ariaLabel: 'Table' },
 					children: [node],
 				};
+				return SKIP;
+			}
+			if (node.tagName === 'h2') {
+				const [first, ...rest] = node.children;
+				const m = first?.type === 'text' && first.value.match(/^(\d+)(\.\s+)(.*)$/s);
+				if (!m) return;
+				node.children = [
+					{ type: 'element', tagName: 'span', properties: { className: ['step-num'] }, children: [{ type: 'text', value: m[1] }] },
+					{
+						type: 'element',
+						tagName: 'span',
+						properties: {},
+						children: [
+							{ type: 'element', tagName: 'span', properties: { className: ['visually-hidden'] }, children: [{ type: 'text', value: m[2] }] },
+							{ type: 'text', value: m[3] },
+							...rest.filter((c) => !isAnchor(c)),
+						],
+					},
+					...rest.filter(isAnchor),
+				];
 				return SKIP;
 			}
 			if (node.tagName === 'pre') {
