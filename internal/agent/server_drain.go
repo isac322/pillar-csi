@@ -68,7 +68,7 @@ func (s *Server) waitForTargetLocks() {
 
 func (s *Server) writeDrainMarker() error {
 	stateDir := s.resolvedDrainStateDir()
-	mkdirErr := os.MkdirAll(stateDir, drainMarkerDirPerm) //nolint:gosec // G301: holds only the non-secret drain marker
+	mkdirErr := os.MkdirAll(stateDir, drainMarkerDirPerm) //nolint:gosec // G301: other records here are 0600
 	if mkdirErr != nil {
 		return fmt.Errorf("mkdir drain state dir %q: %w", stateDir, mkdirErr)
 	}
