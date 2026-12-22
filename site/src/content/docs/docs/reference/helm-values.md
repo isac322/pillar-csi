@@ -619,6 +619,8 @@ HTTPS + TokenReview/SubjectAccessReview on the controller endpoint (binary defau
 
 Type: `bool`. Default: `false`
 
+Serve pillar-agent and pillar-node /metrics and the CSI sidecars' `--http-endpoint`. The controller endpoint (controller.metricsPort) is always served.
+
 ### <code>metrics.<wbr>node.<wbr>port</code>
 
 Type: `int`. Default: `9502`
@@ -653,13 +655,19 @@ Scrape timeout override. Defaults to the Prometheus global scrape timeout.
 
 Type: `int`. Default: `8091`
 
+csi-attacher `--http-endpoint` port (container port `attacher-metrics`).
+
 ### <code>metrics.<wbr>sidecars.<wbr>provisionerPort</code>
 
 Type: `int`. Default: `8090`
 
+csi-provisioner `--http-endpoint` port (container port `provisioner-metrics`).
+
 ### <code>metrics.<wbr>sidecars.<wbr>resizerPort</code>
 
 Type: `int`. Default: `8092`
+
+csi-resizer `--http-endpoint` port (container port `resizer-metrics`).
 
 ## mtls
 

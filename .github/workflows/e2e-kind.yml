@@ -218,8 +218,8 @@ jobs:
       - name: Pre-pull base and third-party images
         run: |
           images=(
-            alpine:3.25.0
-            golang:1.27.4-alpine3.24
+            alpine:3.25.1
+            golang:1.27.5-alpine3.25
             busybox:1.38.0
             registry.k8s.io/sig-storage/csi-provisioner:v6.4.1
             registry.k8s.io/sig-storage/csi-attacher:v4.13.1

@@ -68,14 +68,14 @@ func (s *Server) waitForTargetLocks() {
 
 func (s *Server) writeDrainMarker() error {
 	stateDir := s.resolvedDrainStateDir()
-	mkdirErr := os.MkdirAll(stateDir, drainMarkerDirPerm)
+	mkdirErr := os.MkdirAll(stateDir, drainMarkerDirPerm) //nolint:gosec // G301: holds only the non-secret drain marker
 	if mkdirErr != nil {
 		return fmt.Errorf("mkdir drain state dir %q: %w", stateDir, mkdirErr)
 	}
 
 	markerPath := filepath.Join(stateDir, drainMarkerFilename)
 	payload := []byte(time.Now().UTC().Format(drainTimestampPrecision))
-	writeErr := os.WriteFile(markerPath, payload, drainMarkerFilePerm)
+	writeErr := os.WriteFile(markerPath, payload, drainMarkerFilePerm) //nolint:gosec // G306: payload is a timestamp
 	if writeErr != nil {
 		return fmt.Errorf("write drain marker %q: %w", markerPath, writeErr)
 	}
