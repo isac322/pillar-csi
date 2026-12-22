@@ -12,60 +12,36 @@ export function iso(U: number, ox = 0, oy = 0) {
   const line = (pts: P2[], close = true) =>
     pts.map(([x, y], i) => `${i ? 'L' : 'M'}${n(x)} ${n(y)}`).join('') + (close ? 'Z' : '');
   const poly = (...pts: P3[]) => line(pts.map((q) => p(...q)));
-  const path = (cls: string, d: string) => `<path class="${cls}" d="${d}"/>`;
 
+  /** Outline of a box as seen by the camera. */
   const hull = ([x, y, z, w, d, h]: Box) =>
     poly([x, y + d, z], [x, y + d, z + h], [x, y, z + h], [x + w, y, z + h], [x + w, y, z], [x + w, y + d, z]);
-  const top = ([x, y, z, w, d, h]: Box) =>
-    poly([x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]);
-  const left = ([x, y, z, w, d, h]: Box) =>
-    poly([x, y + d, z], [x, y + d, z + h], [x + w, y + d, z + h], [x + w, y + d, z]);
-  const right = ([x, y, z, w, d, h]: Box) =>
-    poly([x + w, y, z], [x + w, y, z + h], [x + w, y + d, z + h], [x + w, y + d, z]);
 
-  const box = (b: Box) =>
-    path('sil', hull(b)) + path('l', left(b)) + path('r', right(b)) + path('t', top(b));
-
-  /** Upright cylinder; a circle on the ground plane projects to a 1.2247 : 0.7071 ellipse. */
-  const stud = (cx: number, cy: number, z: number, r: number, h: number) => {
-    const [bx, by] = p(cx, cy, z);
-    const rx = r * 1.2247 * U;
-    const ry = r * 0.7071 * U;
-    const H = h * U;
-    const side = `M${n(bx - rx)} ${n(by - H)}V${n(by)}A${n(rx)} ${n(ry)} 0 0 0 ${n(bx + rx)} ${n(by)}V${n(by - H)}Z`;
-    const cap = `<ellipse class="t" cx="${n(bx)}" cy="${n(by - H)}" rx="${n(rx)}" ry="${n(ry)}"/>`;
-    return path('l', side) + cap;
+  /** Rounded rectangle lying on a plane. */
+  const pad = (x: number, y: number, z: number, w: number, d: number, r: number) => {
+    const corners: [number, number, number][] = [[x + w - r, y + d - r, 0], [x + r, y + d - r, 1], [x + r, y + r, 2], [x + w - r, y + r, 3]];
+    return poly(
+      ...corners.flatMap(([cx, cy, q]) =>
+        [0, 1, 2, 3, 4].map((i): P3 => {
+          const a = ((q + i / 4) * Math.PI) / 2;
+          return [cx + r * Math.cos(a), cy + r * Math.sin(a), z];
+        }),
+      ),
+    );
   };
 
   const text = (m: string, at: P2, s: string, cls: string, attr = '') =>
     `<text class="${cls}" ${attr} transform="matrix(${m} ${n(at[0])} ${n(at[1])})">${s}</text>`;
-  /** Lettering moulded into the front-left face. */
+  /** Lettering printed on the front-left face. */
   const textL = (at: P3, s: string, cls: string, attr = '') => text('0.866 0.5 0 1', p(...at), s, cls, attr);
-  /** Lettering moulded into the front-right face. */
+  /** Lettering printed on the front-right face. */
   const textR = (at: P3, s: string, cls: string, attr = '') => text('0.866 -0.5 0 1', p(...at), s, cls, attr);
-
-  /** Dashed travel guide with rounded elbows and an arrowhead at the end. */
-  const guide = (pts: P2[]) => {
-    let d = `M${n(pts[0][0])} ${n(pts[0][1])}`;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
-      const toward = (q: P2): P2 => {
-        const len = Math.hypot(q[0] - b[0], q[1] - b[1]);
-        const r = Math.min(12, len / 2) / len;
-        return [b[0] + (q[0] - b[0]) * r, b[1] + (q[1] - b[1]) * r];
-      };
-      const [s, e] = [toward(a), toward(c)];
-      d += `L${n(s[0])} ${n(s[1])}Q${n(b[0])} ${n(b[1])} ${n(e[0])} ${n(e[1])}`;
-    }
-    const [end, prev] = [pts[pts.length - 1], pts[pts.length - 2]];
-    d += `L${n(end[0])} ${n(end[1])}`;
-    const deg = (Math.atan2(end[1] - prev[1], end[0] - prev[0]) * 180) / Math.PI;
-    return (
-      path('gl', d) +
-      `<path class="gh" d="M3 0L-9 -6.5V6.5Z" transform="translate(${n(end[0])} ${n(end[1])}) rotate(${n(deg)})"/>`
-    );
+  /** Status lamp set into the front-left face. */
+  const lamp = (at: P3, r = 0.042) => {
+    const [x, y] = p(...at);
+    return `<g class="lamp" transform="matrix(0.866 0.5 0 1 ${n(x)} ${n(y)})"><circle class="lamp-halo" r="${n(r * 3 * U)}"/><circle class="lamp-seat" r="${n(r * U + 0.9)}"/><circle class="lamp-core" r="${n(r * U)}"/></g>`;
   };
 
-  return { U, p, line, poly, path, hull, top, left, right, box, stud, textL, textR, guide };
+  return { U, p, line, hull, pad, textL, textR, lamp };
 }
 export type Iso = ReturnType<typeof iso>;

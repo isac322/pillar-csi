@@ -6,8 +6,12 @@ const root = document.documentElement;
 
 /* Hero */
 const hero = figure('hero');
-if (!reduced.matches && scrollY < 200) hero.build();
-root.classList.remove('intro');
+if (!reduced.matches && scrollY < 200) {
+  hero.ready().then(() => {
+    hero.build();
+    root.classList.remove('intro');
+  });
+} else root.classList.remove('intro');
 const replay = document.querySelector<HTMLButtonElement>('[data-replay]')!;
 replay.hidden = reduced.matches;
 replay.addEventListener('click', () => hero.build());
@@ -17,6 +21,7 @@ reduced.addEventListener('change', () => (replay.hidden = reduced.matches));
 const build = figure('steps');
 const steps = [...document.querySelectorAll<HTMLElement>('[data-step-text]')];
 const status = document.querySelector<HTMLElement>('[data-step-status]')!;
+const pegs = document.querySelectorAll<HTMLElement>('.pegs i');
 const prev = document.querySelector<HTMLButtonElement>('[data-step-prev]')!;
 const next = document.querySelector<HTMLButtonElement>('[data-step-next]')!;
 const narrow = matchMedia('(max-width: 899px)');
@@ -25,7 +30,11 @@ let current: Step = 1;
 function show(step: Step, animate = true) {
   current = step;
   build.step(step, animate);
-  steps.forEach((s, i) => s.classList.toggle('is-current', i + 1 === step));
+  steps.forEach((s, i) => {
+    s.classList.toggle('is-current', i + 1 === step);
+    s.classList.toggle('is-done', i + 1 < step);
+    pegs[i].classList.toggle('is-done', i < step);
+  });
   status.textContent = `Step ${step} of ${steps.length}: ${steps[step - 1].querySelector('h3')!.textContent}`;
   // aria-disabled keeps keyboard focus on the button at either end
   prev.setAttribute('aria-disabled', String(step === 1));
@@ -119,10 +128,10 @@ function swap() {
 
   // Take the old parts out first, then seat the new ones.
   clearTimeout(timer);
-  mix.move('volume', (el) => ({ to: off(el), show: false, ms: 300 }));
-  mix.move('pod', (el) => ({ to: off(el), show: false, ms: 300 }));
-  mix.move('channel', (el) => ({ to: off(el), show: false, ms: 340, delay: 60 }));
-  if (poolChanged) mix.move(`pool-${shownPool}`, (el) => ({ to: off(el), show: false, ms: 380, delay: 120 }));
+  mix.move('volume', (el) => ({ to: off(el), show: false, ms: 460 }));
+  mix.move('pod', (el) => ({ to: off(el), show: false, ms: 460 }));
+  mix.move('channel', (el) => ({ to: off(el), show: false, ms: 500, delay: 70 }));
+  if (poolChanged) mix.move(`pool-${shownPool}`, (el) => ({ to: off(el), show: false, ms: 500, delay: 140 }));
   timer = window.setTimeout(
     () => {
       const p = PROTO[proto];
@@ -134,21 +143,22 @@ function swap() {
       mix.label('port', p.port);
       mix.label('volume', STORE[store].volume);
       for (const k of ['zfs', 'lvm']) {
-        if (k === pool) mix.move(`pool-${k}`, (el) => ({ to: [0, 0], from: poolChanged ? off(el) : undefined, ms: 700 }));
+        if (k === pool) mix.move(`pool-${k}`, (el) => ({ to: [0, 0], from: poolChanged ? off(el) : undefined, ms: 900 }));
         else mix.move(`pool-${k}`, (el) => ({ to: off(el), show: false, ms: 0 }));
       }
       shownPool = pool;
       const d = poolChanged ? 260 : 0;
-      // A pair that does not fit leaves the connector hanging above its slot.
+      // A pair that does not fit comes down to its slot, is refused, and backs off again.
       mix.move('channel', (el) => {
         const [x, y] = off(el);
-        return { to: ok ? [0, 0] : [x * 0.62, y * 0.62], from: [x, y], ms: 750, delay: d };
+        if (ok) return { to: [0, 0], from: [x, y], ms: 1000, delay: d };
+        return { to: [x * 0.5, y * 0.5], from: [x, y], via: [[x * 0.1, y * 0.1]], ms: 1500, delay: d };
       });
       if (!ok) return;
-      mix.move('volume', (el) => ({ to: [0, 0], from: off(el), ms: 700, delay: d + 420 }));
-      mix.move('pod', (el) => ({ to: [0, 0], from: off(el), ms: 750, delay: d + 620 }));
+      mix.move('volume', (el) => ({ to: [0, 0], from: off(el), ms: 850, delay: d + 560 }));
+      mix.move('pod', (el) => ({ to: [0, 0], from: off(el), ms: 1000, delay: d + 780 }));
     },
-    reduced.matches ? 0 : 420,
+    reduced.matches ? 0 : 520,
   );
 }
 mix.move('pool-lvm', (el) => ({ to: off(el), show: false, ms: 0 }));

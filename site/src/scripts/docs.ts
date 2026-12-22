@@ -60,6 +60,14 @@ const TAB_KEY = 'pcsi-tabs';
 const tabStore: Record<string, string> = JSON.parse(localStorage.getItem(TAB_KEY) ?? '{}');
 const tabGroups = [...document.querySelectorAll<HTMLElement>('[data-tabs]')];
 
+/** Slide the brass marker under the selected tab. */
+function seatMarker(list: HTMLElement) {
+	const tab = list.querySelector<HTMLElement>(':scope > [aria-selected="true"]');
+	if (!tab) return;
+	const box = { x: tab.offsetLeft, y: tab.offsetTop, w: tab.offsetWidth, h: tab.offsetHeight };
+	for (const [k, v] of Object.entries(box)) list.style.setProperty(`--${k}`, `${v}px`);
+}
+
 function selectTab(group: HTMLElement, label: string, focus = false) {
 	const tabs = [...group.querySelectorAll<HTMLButtonElement>(':scope > .tab-list > [role="tab"]')];
 	const panels = [...group.querySelectorAll<HTMLElement>(':scope > .tab-panels > .tab-panel')];
@@ -70,6 +78,7 @@ function selectTab(group: HTMLElement, label: string, focus = false) {
 		t.tabIndex = i === idx ? 0 : -1;
 	});
 	panels.forEach((p, i) => (p.hidden = i !== idx));
+	seatMarker(tabs[idx].parentElement!);
 	if (focus) tabs[idx].focus();
 }
 
@@ -84,6 +93,8 @@ for (const group of tabGroups) {
 		p.tabIndex = 0;
 	});
 	group.classList.add('is-ready');
+	const list = group.querySelector<HTMLElement>(':scope > .tab-list');
+	if (list) new ResizeObserver(() => seatMarker(list)).observe(list);
 	const key = group.dataset.syncKey;
 	selectTab(group, (key && tabStore[key]) || tabs[0]?.dataset.label || '');
 

@@ -1,48 +1,52 @@
 # Design: "Assembly sheet"
-The site is the wordless instruction booklet that comes in the box. Its story is zero-install: every
-userspace tool ships inside one Helm release, and the host brings only a kernel and a pool.
+The site is the instruction booklet that comes in the box. Its story is zero-install: every userspace
+tool ships inside one Helm release, and the host brings only a kernel and a pool.
 
 ## World
-- Keylined isometric parts: ink silhouette, thin inner edges, three flat enamel tones per part.
-- Names are moulded into the faces of the parts. Only the protocol gets a callout with a leader.
-- **The newest part is brass.** Older parts settle to green, enamel or steel. In docs, brass marks
-  the seated thing: current page, chosen tab, numbered step, reading-position peg.
-- The connection lives in a slot inside the kernel plates, never through a driver part.
-- Protocol connectors have different ribs. A pair that cannot work hangs above its slot.
+- Parts are small enamelled hardware, modelled and rendered in 3D: rounded uprights, softened edges, real
+  contact shadows. No outlines. Each form says what the part does (platters in the ZFS pool, stacked slabs in
+  the LVM group, a brass channel for the data path).
+- One light, high on the left. Rendered parts, buttons and sheets all follow it: lit top edge, shadow falling right.
+- **Brass is the data path and the current choice.** Volume, channel and collar are brass; so are the current step,
+  the chosen option, the current docs page and the star. Driver parts are green and never brass.
+- The connection lives in a slot inside the kernel plates, never through a driver part. Each protocol has its own collar.
+- A lamp on a part means seated and running. It goes out when the part lifts off.
+- Names are printed on the faces as live text. Only the protocol gets a callout.
 
 ## Colour
 | Token | Hex | Role |
 |---|---|---|
-| `--bg` | #D9E4DE | Page ground, a pale tint of brand steel |
-| `--surface` | #F7FAF8 | Reading sheet, inventory sheet |
-| `--enamel` / `--green` | #15352B / #2D5F4C | Dark band, driver parts, main button; dark-theme ground |
-| `--cream` | #F1EAD6 | Pod, carton, text on enamel |
-| `--steel` | #AFBAB2 | Family for host plates (#C6D2CB / #A3B4AB / #8B9E94) |
-| `--brass` | #D4A849 | Newest part, data path, selected state, star |
-| `--ink` | #112A23 | Keylines and text |
+| `--bg` | #DBE5E0 | Page ground, a pale tint of brand steel |
+| `--surface` | #F7FAF8 | Reading sheet, inventory sheet, plain buttons |
+| `--enamel` / `--green` | #15352B / #2D5F4C | Dark band, main button; dark-theme ground |
+| `--cream` | #F1EAD6 | Text on enamel |
+| `--brass`, `--brass-face` | #D4A849 | Current choice, star |
+| `--ink` | #112A23 | Text; hairlines at 14 to 16% |
 
-Each part adds a lighter top and a darker right face of its own hue. The only added hue is the
-danger red #9B3B2A (dark theme #E28A72), used by docs danger notes.
+The only added hue is the danger red #B4452F (dark theme #E28A72), used by docs danger notes and a pair that does not fit.
 
 ## Type
-- Rubik Variable: squared, softly rounded, sturdy. Display 700-750, tracking -0.025 to -0.035em;
-  body 17px/1.6, measure under 75ch; labels 550-650. No uppercase labels.
-- Red Hat Mono Variable: code, module names, ports.
+- Red Hat Display: headings 700 to 760, tracking -0.015 to -0.03em with 0.05em word spacing.
+- Red Hat Text: body 430 at 17px/1.6, measure under 75ch; labels 560 to 640. No uppercase labels.
+- Red Hat Mono: code, module names, ports.
 
-## Shape
-Keyline 2px. Radius 8px controls, 12px code and notes, 16px sheets. No box shadows; depth belongs to
-the parts. Controls are at least 44px tall, except the 36px docs copy button.
+## Shape and depth
+Hairlines are 1px box shadows, never a dark keyline. Radius 10px controls, 12px code and notes, 20px sheets, circles for
+steps and markers. Recessed tracks hold one sliding brass marker (backend, protocol, docs tabs). Controls are at least
+44px tall, except the 36px docs copy button.
 
 ## Motion
-- Focal: the five-step build. Scroll or Previous/Next picks a pose; nothing is scrubbed.
-- Supporting: the backend/protocol swap (old part out, new part in), and I/O dashes in the channel.
-- Parts move only along their dashed guide and settle with a decelerating curve. No overshoot.
-- Drivers leave the carton once, in step 2. In step 5 they lift off while the I/O keeps moving.
-- I/O dashes are the only loop. They stop off screen, in hidden tabs, on Pause, and under reduced motion.
+- Focal: the five-step build. Scroll or the arrow buttons pick a pose; nothing is scrubbed.
+- Supporting: the backend/protocol swap (old part out, new part in; a pair that does not fit touches its slot and backs
+  off) and I/O pulses in the channel.
+- Parts move only along their dotted guide, start softly, land without overshoot, and gather their shadow as they come down.
+- I/O pulses are the only loop. They start once the pod is seated and stop off screen, in hidden tabs, on Pause, and under
+  reduced motion.
 - Reduced motion: every pose changes instantly and the hero starts assembled.
-- Docs: the active nav item slides to its next seat between pages, the TOC peg follows the heading,
-  details open by height. Nothing loops beside prose.
+- Docs: the current nav item, tab marker and reading-position peg slide to their next seat. Nothing loops beside prose.
 
-## Composition
-- 900px and up: nodes side by side. Below: a rack, storage node over worker, joined by a cable.
-- The figure starts from one geometry source, `src/lib/scene.ts`; poses live in `src/scripts/assembly.ts`.
+## Assets
+- `kit/render.py` models and renders every part with Blender's Cycles, then packs `public/kit/*.webp` and
+  `src/lib/kit.json`. Edit the script, never the images.
+- `src/lib/scene.ts` places the parts; `src/scripts/assembly.ts` holds the poses.
+- 900px and up: nodes side by side. Below: a rack, storage node over worker, joined by a riser.

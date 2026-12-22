@@ -1,137 +1,88 @@
-/* Isometric parts. Every part has three enamel tones; the newest part in a step is brass. */
-.assembly {
-  --key-w: 1.5;
-  position: relative;
-}
-.scene {
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-.scene-tall {
-  display: none;
-}
-.scene path,
-.scene ellipse {
-  stroke: var(--ink);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-  transition: fill 450ms var(--ease);
-}
-.scene .sil {
-  stroke-width: 3.6;
-  fill: var(--ink);
-}
-.scene .t { fill: var(--t); }
-.scene .l { fill: var(--l); }
-.scene .r { fill: var(--r); }
+/* Rendered isometric parts with live lettering, lamps and I/O drawn over them. */
+.assembly { position: relative; }
+.scene { width: 100%; height: auto; overflow: visible; }
+.scene-tall { display: none; }
+.scene .part, .scene .shadow { will-change: transform, opacity; }
 
-.scene,
-.loose { --t: #c6d2cb; --l: #a3b4ab; --r: #8b9e94; --tx: var(--ink); }
-.scene .pool { --t: #eceee2; --l: #d3d8ca; --r: #b7c0b1; }
-.scene .driver,
-.tone-green { --t: #4f9076; --l: #2d5f4c; --r: #234b3c; --tx: #fbf6e6; }
-.scene .controller,
-.tone-enamel { --t: #356756; --l: #15352b; --r: #0f281f; --tx: #fbf6e6; }
-.scene .pod,
-.tone-cream { --t: #fffaea; --l: #f1ead6; --r: #d8ceb0; --tx: var(--ink); }
-.scene .path-part:not(.pod),
-.scene .carton-new,
-.tone-brass { --t: #ecc873; --l: #d4a849; --r: #b88a30; --tx: var(--ink); }
-.scene .carton { --t: #fbf6e6; --l: #f1ead6; --r: #dcd2b6; --tx: var(--ink); }
-.assembly[data-step='2'] .driver,
-.assembly[data-step='4'] .pod,
-.assembly[data-step='5'] .pod { --t: #ecc873; --l: #d4a849; --r: #b88a30; --tx: var(--ink); }
-.assembly[data-step='4'] .path-part[data-part='channel'] { --t: #dcc07f; --l: #c2a05a; --r: #a5843f; }
-
-.scene .seam { stroke-width: 1; }
-.scene .holes { fill: #6d8278; stroke: none; }
-.scene .slot { fill: #38524a; }
-.scene .slot-wall { fill: #5f776c; }
-.scene .shade { fill: rgb(17 42 35 / 0.13); stroke: none; }
-.scene .in-l { fill: #bfb491; }
-.scene .in-r { fill: #a99e7b; }
-.scene .in-f { fill: #958b6a; }
-.scene .tape { fill: var(--brass); }
-
-.scene text {
-  fill: var(--tx);
-  font-family: var(--sans);
-  font-weight: 600;
-  font-size: 16px;
-  transition: fill 450ms var(--ease);
-}
-.scene .tx-plate { font-size: 16.5px; }
-.scene .tx-soft { font-weight: 450; }
-.scene .tx-vol { font-size: 12.5px; }
-.scene .tx-pod { font-size: 24px; }
-.scene .tx-carton { font-size: 21px; font-weight: 700; }
-.scene .c-name { font-size: 19px; font-weight: 700; fill: var(--fg); }
-.scene .c-mono { font: 500 15px var(--mono); fill: var(--fg-2); }
-.scene .leader { fill: none; stroke: var(--fg); stroke-width: 1.5; }
-.scene-tall text { font-size: 13px; }
+/* Lettering printed on the faces */
+.scene text { font-family: var(--sans); fill: var(--ink); }
+.scene .tx { font-size: 15.5px; font-weight: 620; letter-spacing: 0.005em; }
+.scene .tx-plate { font-size: 15px; font-weight: 640; fill: #14322a; }
+.scene .tx-soft { font-weight: 460; }
+.scene .tx-thin { font-size: 14px; }
+.scene .tx-long { font-size: 14.5px; }
+.scene .driver .tx { fill: #f6f1e2; }
+.scene .tx-vol { font-size: 13px; font-weight: 700; fill: #1a1102; }
+.scene .tx-pod { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+.scene .tx-carton { font-family: var(--display); font-size: 20px; font-weight: 750; fill: #4d3d1c; letter-spacing: -0.01em; }
+.scene .c-name { font-size: 18px; font-weight: 700; fill: var(--fg); letter-spacing: -0.01em; }
+.scene .c-mono { font: 480 14px var(--mono); fill: var(--fg-2); }
+.scene .leader { fill: none; stroke: var(--fg); stroke-width: 1; opacity: 0.55; }
+.scene-tall .tx { font-size: 12.5px; }
 .scene-tall .tx-plate { font-size: 13px; }
-.scene-tall .driver .tx-part { font-size: 12px; }
-.scene-tall .tx-vol { font-size: 9px; }
-.scene-tall .tx-pod { font-size: 18px; }
-.scene-tall .tx-carton { font-size: 13px; }
-.scene-tall .c-name { font-size: 13px; }
+.scene-tall .tx-long { font-size: 11px; }
+.scene-tall .tx-thin { font-size: 11px; }
+.scene-tall .tx-vol { font-size: 11px; }
+.scene-tall .tx-pod { font-size: 15.5px; }
+.scene-tall .tx-carton { font-size: 11px; }
+.scene-tall .c-name { font-size: 13.5px; }
 .scene-tall .c-mono { font-size: 12px; }
 
-/* Dashed guides: the only lines a part may travel on */
-.scene .guide,
-.scene .prints,
-.scene .callout,
-.scene .carton {
-  opacity: 0;
-  transition: opacity 260ms;
-}
-.scene .gl { fill: none; stroke: var(--fg); stroke-width: 1.75; stroke-dasharray: 6 5; }
-.scene .gh { fill: var(--fg); stroke: none; }
-.scene .print { fill: rgb(17 42 35 / 0.1); stroke-dasharray: 5 4; }
+/* Status lamps: lit while the part is seated and running */
+.lamp-seat { fill: rgb(6 22 17 / 0.55); }
+.lamp-core { fill: #5d7168; transition: fill 260ms; }
+.lamp-halo { fill: #ffd98a; opacity: 0; transition: opacity 420ms; }
+.pod .lamp-seat { fill: rgb(90 66 20 / 0.45); }
+.pod .lamp-core { fill: #b9a67c; }
+.lit .lamp-core { fill: #ffe2a0; }
+.lit .lamp-halo { opacity: 0.16; }
+html:not(.js) .lamp-core { fill: #ffe2a0; }
+
+/* Hairline guides: the only lines a part may travel on */
+.scene .guide, .scene .prints, .scene .callout, .scene .carton { opacity: 0; transition: opacity 320ms; }
+.scene .gl { fill: none; stroke: var(--fg); stroke-width: 1.15; stroke-dasharray: 1 5; stroke-linecap: round; opacity: 0.62; }
+.scene .gd { fill: var(--fg); opacity: 0.62; }
+.scene .print { fill: rgb(17 42 35 / 0.07); stroke: rgb(17 42 35 / 0.42); stroke-width: 1; stroke-dasharray: 1 4; stroke-linecap: round; }
 .assembly[data-step='2'] [data-guide='2'],
 .assembly[data-step='3'] [data-guide='3'],
 .assembly[data-step='4'] [data-guide='4'],
 .assembly[data-step='5'] [data-guide='5'],
 .assembly[data-step='5'] .prints,
 .assembly[data-step='2'] .carton,
-.assembly:is([data-step='3'], [data-step='4'], [data-step='5'], [data-step='done']) .callout {
-  opacity: 1;
-}
-.scene .lid { opacity: 1; }
-.assembly[data-step='2'] .lid { opacity: 0; transition: opacity 200ms 140ms; }
+.scene:has(.channel.lit) .callout,
+.assembly[data-fits='false'] .callout { opacity: 1; }
+.assembly[data-step='2'] [data-guide='2'] { transition-delay: 500ms; }
+.assembly:is([data-step='3'], [data-step='4']) .guide { transition-delay: 200ms; }
+/* A guide has done its job once the part has landed */
+.assembly[data-step='3'] [data-guide='3'], .assembly[data-step='4'] [data-guide='4'] { animation: guide-out 700ms 1500ms forwards; }
+@keyframes guide-out { to { opacity: 0; } }
 
-/* Keyed connectors: each protocol has its own rib pattern */
+/* Each protocol has its own collar on the bridge */
 .scene [data-key] { display: none; }
 .assembly[data-proto='nvme'] [data-key='nvme'],
 .assembly[data-proto='iscsi'] [data-key='iscsi'],
 .assembly[data-proto='nfs'] [data-key='nfs'] { display: inline; }
 
-/* I/O keeps moving inside the kernel, with or without the driver parts */
-.scene .flow {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 3;
-  stroke-dasharray: 9 25;
-  opacity: 0;
-  transition: opacity 300ms;
-}
-.assembly:is([data-step='4'], [data-step='5'], [data-step='done']):not([data-fits='false']) .flow {
-  opacity: 0.85;
-  transition-delay: 900ms;
-}
-.io-on .flow { animation: io 1.9s linear infinite; }
-.io-on .to-pool { animation-direction: reverse; }
-@keyframes io {
-  to { stroke-dashoffset: -34; }
-}
+/* I/O runs in the glass groove, both ways, with or without the driver parts */
+.scene .flow { fill: none; stroke: #ffd077; stroke-width: 3.4; stroke-linecap: round; stroke-dasharray: 7 31; opacity: 0; transition: opacity 360ms; }
+.scene .to-pool { stroke: #f7f0dc; }
+.scene-tall .flow { stroke-width: 2.5; stroke-dasharray: 5 23; }
+.scene:has(.pod.lit) .flow { opacity: 1; }
+.io-on .flow { animation: io 2.1s linear infinite; }
+.io-on .to-pool { animation-direction: reverse; animation-duration: 2.7s; }
+@keyframes io { to { stroke-dashoffset: -38; } }
+.io-on .scene-tall .flow { animation-name: io-tall; }
+@keyframes io-tall { to { stroke-dashoffset: -28; } }
 
-/* Smaller drawings keep readable callouts */
+/* Loose parts */
+.loose { overflow: visible; }
+.loose-part, .loose-shadow { transition: transform 420ms var(--ease), opacity 420ms var(--ease); }
+
 @media (min-width: 900px) and (max-width: 1199px) {
-  .scene-wide .c-name { font-size: 22px; }
-  .scene-wide .c-mono { font-size: 18px; }
+  .scene-wide .c-name { font-size: 21px; }
+  .scene-wide .c-mono { font-size: 17px; }
 }
 @media (max-width: 899px) {
   .scene-wide { display: none; }
-  .scene-tall { display: block; max-width: 460px; max-height: max(430px, 58svh); margin-inline: auto; }
+  .scene-tall { display: block; width: 100%; max-width: 480px; margin-inline: auto; }
 }

@@ -6,10 +6,9 @@ import Head from '../components/Head.astro';
 import Icon from '../components/Icon.astro';
 import StarButton from '../components/StarButton.astro';
 import Assembly from '../components/Assembly.astro';
-import Tool from '../components/Tool.astro';
+import Part from '../components/Part.astro';
 import Yaml from '../components/Yaml.astro';
 import Footer from '../components/Footer.astro';
-import { loosePart } from '../lib/scene';
 import { REPO_URL, SITE_URL, CHART_VERSION } from '../lib/site';
 
 const title = 'pillar-csi: export your ZFS and LVM pools to Kubernetes';
@@ -85,7 +84,7 @@ const YAML = [
         c.add('js');
         if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
         c.add('intro');
-        setTimeout(() => c.remove('intro'), 2500);
+        setTimeout(() => c.remove('intro'), 3000);
       })();
     </script>
   </head>
@@ -111,7 +110,7 @@ const YAML = [
             target, or NFS server serves each volume to your pods over TCP.
           </p>
           <div class="actions">
-            <a class="btn btn-main btn-lg" href="/docs/tutorials/first-pvc/">Start the tutorial</a>
+            <a class="btn btn-main btn-lg" href="/docs/tutorials/first-pvc/">Start the tutorial<Icon name="arrow" size={18} class="icon-go" /></a>
             <StarButton label="Star on GitHub" class="btn-lg" />
           </div>
         </div>
@@ -141,23 +140,26 @@ const YAML = [
           <div class="steps-fig">
             <Assembly id="steps" step={4} carton />
             <div class="stepper">
-              <button class="btn" type="button" data-step-prev>Previous</button>
-              <p data-step-status aria-live="polite"></p>
-              <button class="btn" type="button" data-step-next>Next step</button>
-            <button class="tool-btn" type="button" data-io-toggle>
+              <button class="btn step-btn" type="button" data-step-prev aria-label="Previous step"><Icon name="arrow" size={18} class="flip" /></button>
+              <div class="step-read">
+                <p data-step-status aria-live="polite"></p>
+                <div class="pegs" aria-hidden="true">{[1, 2, 3, 4, 5].map(() => <i></i>)}</div>
+              </div>
+              <button class="btn step-btn" type="button" data-step-next aria-label="Next step"><Icon name="arrow" size={18} /></button>
+              <button class="tool-btn" type="button" data-io-toggle>
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="pause" d="M5.5 3v10M10.5 3v10" /><path class="play" d="M5 3l8 5-8 5Z" /></svg>
               <span data-io-label>Pause I/O</span>
             </button>
             </div>
           </div>
           <ol class="steps-text">
-            <li data-step-text>
+            <li data-step-text data-n="1">
               <h3>Start with the host you have</h3>
               <p>
                 Your storage node already has a Linux kernel and a ZFS pool or LVM volume group. Both stay as they are.
               </p>
             </li>
-            <li data-step-text>
+            <li data-step-text data-n="2">
               <h3>Open one Helm release</h3>
               <p>
                 Three parts come out: <code>pillar-agent</code> for each storage node, <code>pillar-node</code> for each
@@ -165,18 +167,18 @@ const YAML = [
               </p>
               <pre class="code" tabindex="0" aria-label="values.yaml example"><code><Yaml code={VALUES} /></code></pre>
             </li>
-            <li data-step-text>
+            <li data-step-text data-n="3">
               <h3>Join a store to a protocol</h3>
               <p>
                 A <code>PillarStore</code> names the pool and a <code>PillarProtocol</code> picks the transport. The
                 connection they describe runs inside the kernels on both nodes. It passes beside the driver parts.
               </p>
             </li>
-            <li data-step-text>
+            <li data-step-text data-n="4">
               <h3>Claim a volume</h3>
               <p>A PVC draws one volume out of the pool, and your pod mounts it on the worker.</p>
             </li>
-            <li data-step-text>
+            <li data-step-text data-n="5">
               <h3>Take the driver off again</h3>
               <p>
                 The pod keeps reading and writing, because the kernel carries every read and write. The controller, agent
@@ -199,17 +201,17 @@ const YAML = [
           <div class="inv-box">
             <h3>In the agent image</h3>
             <ul class="bits">
-              <li><svg viewBox="0 0 86 72" class="loose tone-brass" aria-hidden="true" set:html={loosePart('zfs')} /><p><code>zfs</code> <code>zpool</code><span>OpenZFS 2.4</span></p></li>
-              <li><svg viewBox="0 0 86 72" class="loose tone-cream" aria-hidden="true" set:html={loosePart('lvm')} /><p><code>lvm2</code><span>logical volumes</span></p></li>
-              <li><svg viewBox="0 0 86 72" class="loose tone-green" aria-hidden="true" set:html={loosePart('target')} /><p>Target setup<span>NVMe-oF, iSCSI</span></p></li>
-              <li><svg viewBox="0 0 86 72" class="loose tone-enamel" aria-hidden="true" set:html={loosePart('export')} /><p>NFS exports<span>supervised</span></p></li>
+              <li><Part name="l-zfs" scale={45} /><p><code>zfs</code> <code>zpool</code><span>OpenZFS 2.4</span></p></li>
+              <li><Part name="l-lvm" scale={45} /><p><code>lvm2</code><span>logical volumes</span></p></li>
+              <li><Part name="l-target" scale={45} /><p>Target setup<span>NVMe-oF, iSCSI</span></p></li>
+              <li><Part name="l-export" scale={45} /><p>NFS exports<span>supervised</span></p></li>
             </ul>
             <h3>In the node image</h3>
             <ul class="bits">
-              <li><svg viewBox="0 0 86 72" class="loose tone-cream" aria-hidden="true" set:html={loosePart('mkfs')} /><p><code>mkfs.ext4</code> <code>mkfs.xfs</code><span>and resize tools</span></p></li>
-              <li><svg viewBox="0 0 86 72" class="loose tone-brass" aria-hidden="true" set:html={loosePart('mount')} /><p><code>mount.nfs</code><span>bundled helper</span></p></li>
-              <li><svg viewBox="0 0 86 72" class="loose tone-enamel" aria-hidden="true" set:html={loosePart('connect')} /><p>NVMe-oF connect<span>/dev/nvme-fabrics</span></p></li>
-              <li><svg viewBox="0 0 86 72" class="loose tone-green" aria-hidden="true" set:html={loosePart('login')} /><p>iSCSI login<span>built in</span></p></li>
+              <li><Part name="l-mkfs" scale={45} /><p><code>mkfs.ext4</code> <code>mkfs.xfs</code><span>and resize tools</span></p></li>
+              <li><Part name="l-mount" scale={45} /><p><code>mount.nfs</code><span>bundled helper</span></p></li>
+              <li><Part name="l-connect" scale={45} /><p>NVMe-oF connect<span>/dev/nvme-fabrics</span></p></li>
+              <li><Part name="l-login" scale={45} /><p>iSCSI login<span>built in</span></p></li>
             </ul>
           </div>
           <div class="inv-host">
@@ -230,17 +232,17 @@ const YAML = [
             </dl>
             <div class="inv-foot">
               <p><a href="/docs/reference/prerequisites/">Check your kernel</a></p>
-              <svg viewBox="-10 -4 112 72" class="loose host" aria-hidden="true" set:html={loosePart('host')} />
+              <Part name="l-host" class="host" scale={44} />
             </div>
           </div>
           <div class="inv-tools">
             <h3>Leave these in the drawer</h3>
             <ul>
-              <li><Tool kind="wrench" /><code>nvme-cli</code></li>
-              <li><Tool kind="hexkey" /><code>nvmetcli</code></li>
-              <li><Tool kind="screwdriver" /><code>targetcli</code></li>
-              <li><Tool kind="pliers" /><code>iscsiadm</code></li>
-              <li><Tool kind="hammer" /><code>iscsid</code></li>
+              <li><Part name="t-wrench" scale={30} /><code>nvme-cli</code></li>
+              <li><Part name="t-hexkey" scale={30} /><code>nvmetcli</code></li>
+              <li><Part name="t-driver" scale={30} /><code>targetcli</code></li>
+              <li><Part name="t-pliers" scale={30} /><code>iscsiadm</code></li>
+              <li><Part name="t-hammer" scale={30} /><code>iscsid</code></li>
             </ul>
           </div>
         </div>
@@ -259,18 +261,18 @@ const YAML = [
             <fieldset>
               <legend>Backend</legend>
               <div class="seg">
-                <label><input type="radio" name="store" value="zvol" checked /><span>ZFS zvol</span></label>
-                <label><input type="radio" name="store" value="dataset" /><span>ZFS dataset</span></label>
-                <label><input type="radio" name="store" value="lv" /><span>LVM volume</span></label>
+                <label><input type="radio" name="store" value="zvol" checked /><span>ZFS zvol<small>block</small></span></label>
+                <label><input type="radio" name="store" value="dataset" /><span>ZFS dataset<small>filesystem</small></span></label>
+                <label><input type="radio" name="store" value="lv" /><span>LVM volume<small>block</small></span></label>
               </div>
             </fieldset>
             <fieldset>
               <legend>Protocol</legend>
               <div class="seg">
-                <label><input type="radio" name="proto" value="nvme" checked /><span>NVMe-oF/TCP</span></label>
-                <label><input type="radio" name="proto" value="iscsi" /><span>iSCSI</span></label>
-                <label><input type="radio" name="proto" value="nfs" /><span>NFSv4.2</span></label>
-                <label class="planned"><input type="radio" name="proto" value="smb" disabled /><span>SMB, planned</span></label>
+                <label><input type="radio" name="proto" value="nvme" checked /><span>NVMe-oF/TCP<small>4420</small></span></label>
+                <label><input type="radio" name="proto" value="iscsi" /><span>iSCSI<small>3260</small></span></label>
+                <label><input type="radio" name="proto" value="nfs" /><span>NFSv4.2<small>2049</small></span></label>
+                <label class="planned"><input type="radio" name="proto" value="smb" disabled /><span>SMB<small>planned</small></span></label>
               </div>
             </fieldset>
             <div class="verdict">
@@ -300,10 +302,11 @@ const YAML = [
           </ul>
         </div>
         <div class="start">
+          <Part name="pod" class="start-part" scale={56} />
           <h2>Build your first volume</h2>
           <p>The tutorial goes from one storage node to a pod with a mounted volume.</p>
           <div class="actions">
-            <a class="btn btn-main btn-lg" href="/docs/tutorials/first-pvc/">Start the tutorial</a>
+            <a class="btn btn-main btn-lg" href="/docs/tutorials/first-pvc/">Start the tutorial<Icon name="arrow" size={18} class="icon-go" /></a>
             <a class="btn btn-lg" href="/docs/">Read the docs</a>
           </div>
         </div>

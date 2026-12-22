@@ -1,9 +1,13 @@
 ---
 import '../styles/global.css';
+import '../styles/scene.css';
 import '../styles/landing.css';
 import Head from '../components/Head.astro';
 import Footer from '../components/Footer.astro';
+import { emptyBox } from '../lib/scene';
 import { REPO_URL } from '../lib/site';
+
+const box = emptyBox();
 ---
 
 <!doctype html>
@@ -23,13 +27,16 @@ import { REPO_URL } from '../lib/site';
       </nav>
     </header>
     <main id="main" class="wrap">
-      <h1>This page is not in the box.</h1>
-      <p class="lede">The link may be old, or the address may have a typo. These pages exist:</p>
+      <div>
+        <h1>This page is not in the box.</h1>
+        <p class="lede">The link may be old, or the address may have a typo. These pages exist:</p>
       <div class="actions">
         <a class="btn btn-main btn-lg" href="/">Home</a>
         <a class="btn btn-lg" href="/docs/">Documentation</a>
         <a class="btn btn-lg" href="/docs/tutorials/first-pvc/">Tutorial: your first PVC</a>
       </div>
+      </div>
+      <svg class="scene empty-box" viewBox={box.view} aria-hidden="true" set:html={box.body} />
     </main>
     <div class="wrap"><Footer /></div>
   </body>
@@ -37,6 +44,10 @@ import { REPO_URL } from '../lib/site';
 
 <style>
   .missing { display: flex; flex-direction: column; min-height: 100vh; }
-  main { flex: 1; padding-block: clamp(3rem, 10vw, 8rem); }
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); align-items: center; gap: 2rem 3rem; padding-block: 3rem; }
+  @media (max-width: 899px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .empty-box { max-width: 18rem; }
+  }
   h1 { max-width: 14ch; }
 </style>
