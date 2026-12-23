@@ -18,6 +18,22 @@ const og = new URL('/og.png', SITE_URL).href;
 ---
 
 <meta charset="utf-8" />
+<script is:inline>
+	(() => {
+		const system = matchMedia('(prefers-color-scheme: dark)');
+		const apply = () => {
+			let saved = null;
+			try {
+				saved = localStorage.getItem('pcsi-theme');
+			} catch {} // storage is blocked: follow the system
+			document.documentElement.dataset.theme = saved ?? (system.matches ? 'dark' : 'light');
+		};
+		apply();
+		system.addEventListener('change', apply);
+		// A page restored by Back may predate a choice made in the docs.
+		addEventListener('pageshow', (e) => e.persisted && apply());
+	})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{title}</title>
 <meta name="description" content={description} />

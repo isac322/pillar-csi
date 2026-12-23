@@ -22,13 +22,6 @@ html[data-theme='dark']:has(> body.docs) {
 	--code-bg: #0f1a17;
 }
 
-.logo-dark,
-.i-sun,
-[data-theme='dark'] .logo-light,
-[data-theme='dark'] .i-moon { display: none; }
-[data-theme='dark'] .logo-dark,
-[data-theme='dark'] .i-sun { display: block; }
-
 /* Header */
 .d-header {
 	position: sticky;

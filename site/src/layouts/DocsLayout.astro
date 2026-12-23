@@ -39,13 +39,6 @@ const hasToc = !home && headings.length > 1;
 <html lang="en" data-theme="light">
 	<head>
 		<Head title={home ? title : `${title} | pillar-csi docs`} description={description} type="article" />
-		<script is:inline>
-			(() => {
-				const saved = localStorage.getItem('pcsi-theme');
-				const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-				document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-			})();
-		</script>
 	</head>
 	<body class="docs">
 		<a class="skip-link" href="#content">Skip to content</a>

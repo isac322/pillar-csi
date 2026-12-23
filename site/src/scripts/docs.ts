@@ -3,14 +3,22 @@ import { watchScroll } from './scroll-cue';
 const root = document.documentElement;
 
 /* Theme */
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const themeBtn = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
 const syncThemeLabel = () =>
 	themeBtn?.setAttribute('aria-label', root.dataset.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
 syncThemeLabel();
+// Head.astro has already applied the theme when these run.
+systemDark.addEventListener('change', syncThemeLabel);
+addEventListener('pageshow', syncThemeLabel);
 themeBtn?.addEventListener('click', () => {
 	const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
 	root.dataset.theme = next;
-	localStorage.setItem('pcsi-theme', next);
+	// Choosing what the system already shows means following the system again.
+	try {
+		if ((next === 'dark') === systemDark.matches) localStorage.removeItem('pcsi-theme');
+		else localStorage.setItem('pcsi-theme', next);
+	} catch {} // storage is blocked: the choice lasts for this page
 	syncThemeLabel();
 });
 

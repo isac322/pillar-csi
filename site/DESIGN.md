@@ -25,6 +25,10 @@ tool ships inside one Helm release, and the host brings only a kernel and a pool
 
 The only added hue is the danger red #B4452F (dark theme #E28A72), used by docs danger notes and a pair that does not fit.
 
+Every page follows the system theme and switches live. The docs toggle overrides it; toggling back to the system's theme
+clears the override. The landing's dark ground is #152B24, a little lighter than the rendered shadows, so parts still sit on it.
+The parts themselves are the same images in both themes.
+
 ## Type
 - Red Hat Display: headings 700 to 760, tracking -0.015 to -0.03em with 0.05em word spacing.
 - Red Hat Text: body 430 at 17px/1.6, measure under 75ch; labels 560 to 640. No uppercase labels.
