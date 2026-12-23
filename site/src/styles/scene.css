@@ -68,10 +68,10 @@ html:not(.js) .lamp-core { fill: #ffe2a0; }
 .scene .to-pool { stroke: #f7f0dc; }
 .scene-tall .flow { stroke-width: 2.5; stroke-dasharray: 5 23; }
 .scene:has(.pod.lit) .flow { opacity: 1; }
-.io-on .flow { animation: io 2.1s linear infinite; }
-.io-on .to-pool { animation-direction: reverse; animation-duration: 2.7s; }
+.io-on .scene:has(.pod.lit) .flow { animation: io 2.1s linear infinite; }
+.io-on .scene:has(.pod.lit) .to-pool { animation-direction: reverse; animation-duration: 2.7s; }
 @keyframes io { to { stroke-dashoffset: -38; } }
-.io-on .scene-tall .flow { animation-name: io-tall; }
+.io-on .scene-tall:has(.pod.lit) .flow { animation-name: io-tall; }
 @keyframes io-tall { to { stroke-dashoffset: -28; } }
 
 /* Loose parts */

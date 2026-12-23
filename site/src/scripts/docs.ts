@@ -207,6 +207,8 @@ const status = document.querySelector<HTMLElement>('[data-search-status]');
 const start = document.querySelector<HTMLElement>('[data-search-start]');
 let pagefind: Pagefind | null = null;
 let seq = 0;
+let settled = 0; // the seq whose results are on screen
+let openWhenSettled = false;
 
 async function getPagefind(): Promise<Pagefind | null> {
 	if (pagefind) return pagefind;
@@ -244,14 +246,16 @@ addEventListener('keydown', (e) => {
 	if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setMenu(false);
 });
 
-/* Arrow keys walk the links; Enter in the box opens the first one. */
+/* Arrow keys walk the links; Enter in the box opens the first one, once the results match what was typed. */
 dialog?.addEventListener('keydown', (e) => {
 	const links = [...dialog.querySelectorAll<HTMLAnchorElement>('li a')].filter((a) => a.offsetParent);
 	const cur = links.indexOf(document.activeElement as HTMLAnchorElement);
 	if (e.key === 'ArrowDown') links[Math.min(cur + 1, links.length - 1)]?.focus();
 	else if (e.key === 'ArrowUp') (cur > 0 ? links[cur - 1] : input)?.focus();
-	else if (e.key === 'Enter' && e.target === input && !e.isComposing) links[0]?.click();
-	else return;
+	else if (e.key === 'Enter' && e.target === input && !e.isComposing) {
+		if (settled === seq) links[0]?.click();
+		else openWhenSettled = true;
+	} else return;
 	e.preventDefault();
 });
 
@@ -259,10 +263,12 @@ input?.addEventListener('input', async () => {
 	const q = input.value.trim();
 	if (start) start.hidden = q !== '';
 	const mine = ++seq;
+	openWhenSettled = false;
 	if (!list || !status) return;
 	if (!q) {
 		list.replaceChildren();
 		status.textContent = 'Often needed';
+		settled = mine;
 		return;
 	}
 	const pf = await getPagefind();
@@ -300,4 +306,6 @@ input?.addEventListener('input', async () => {
 			return li;
 		}),
 	);
+	settled = mine;
+	if (openWhenSettled && dialog?.open) list.querySelector('a')?.click();
 });

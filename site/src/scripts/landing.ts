@@ -168,6 +168,8 @@ fix.addEventListener('click', () => {
   swap();
   form.querySelector<HTMLInputElement>('input[name="store"]:checked')!.focus();
 });
+// The markup ships disabled, because without this script a choice changes nothing.
+for (const set of form.querySelectorAll('fieldset')) set.disabled = false;
 // Browsers restore radio choices on reload; match the figure to them.
 if (pick('store') !== 'zvol' || pick('proto') !== 'nvme') swap();
 
