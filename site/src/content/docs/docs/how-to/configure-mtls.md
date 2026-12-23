@@ -5,7 +5,7 @@ description: Turn on mutual TLS for the pillar-csi controller-to-agent gRPC chan
 
 The controller sends every volume operation to `pillar-agent` over gRPC on port `9500`. By default that channel is plaintext. Set `mtls.enabled=true` to make both ends present certificates signed by one CA. The agent then requires and verifies a client certificate, the controller verifies the agent's server certificate, and both sides accept TLS 1.3 only.
 
-mTLS covers the controller-to-agent control channel only. NVMe-oF/TCP, iSCSI and NFS data traffic is not encrypted by this setting; NFS RPC TLS is not offered.
+mTLS covers the control channel to the agent only. If you use the [file driver](/docs/how-to/import-filesystem/), its node plugin also calls the agent over this channel, with its own certificate. NVMe-oF/TCP, iSCSI and NFS data traffic is not encrypted by this setting; NFS RPC TLS is not offered.
 
 Pick one of two certificate sources: cert-manager, or Secrets you create yourself.
 
@@ -28,7 +28,7 @@ With no issuer configured, the chart builds a private CA in the release namespac
 2. a CA `Certificate` stored in the Secret `<fullname>-mtls-ca`;
 3. a CA `Issuer` named `<fullname>-mtls-ca` that signs the two leaf certificates.
 
-The leaf Secrets are `<fullname>-controller-mtls` (client auth) and `<fullname>-agent-mtls` (server and client auth). With the release name `pillar-csi`, `<fullname>` is `pillar-csi`.
+The leaf Secrets are `<fullname>-controller-mtls` (client auth) and `<fullname>-agent-mtls` (server and client auth). With the file driver on, the chart also issues `<fullname>-file-node-mtls`. With the release name `pillar-csi`, `<fullname>` is `pillar-csi`.
 
 The agent certificate is issued for the DNS name `<fullname>-agent.<namespace>.svc`, while the controller dials the agent by node IP. The chart therefore passes that DNS name to the controller as the TLS server name. You do not set `mtls.serverName` in this mode.
 
@@ -49,7 +49,7 @@ mtls:
 
 ## Option 2: your own Secrets
 
-Create two Secrets in the release namespace before you install. Each must contain the keys `tls.crt`, `tls.key` and `ca.crt`, and both `ca.crt` values must be the CA that signed both certificates.
+Create two Secrets in the release namespace before you install, or three if you use the file driver. Each must contain the keys `tls.crt`, `tls.key` and `ca.crt`, and every `ca.crt` must be the CA that signed all of the certificates.
 
 | Secret | Default name | Certificate needs |
 |---|---|---|
@@ -65,6 +65,15 @@ kubectl -n pillar-csi create secret generic pillar-controller-mtls \
 kubectl -n pillar-csi create secret generic pillar-agent-mtls \
   --from-file=tls.crt=agent.crt \
   --from-file=tls.key=agent.key \
+  --from-file=ca.crt=ca.crt
+```
+
+With the file driver, also create the third Secret. Without it, the node plugin pods do not start. Give it its own key; do not reuse the controller's:
+
+```sh
+kubectl -n pillar-csi create secret generic pillar-file-node-mtls \
+  --from-file=tls.crt=file-node.crt \
+  --from-file=tls.key=file-node.key \
   --from-file=ca.crt=ca.crt
 ```
 

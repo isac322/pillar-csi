@@ -5,7 +5,9 @@ description: Let pods on the storage node use a pillar-csi block zvol or logical
 
 By default every block consumer reaches a volume over its network protocol, NVMe-oF/TCP or iSCSI, including a pod scheduled on the storage node itself: that pod goes through a loopback connection to the kernel target on the same host. With `localAttach` enabled, a pod on the storage node uses the backend zvol or logical volume directly. Pods on every other node still use the network protocol, and a volume can move between the two paths each time it is published.
 
-NFS is a file protocol and does not support `localAttach`, even when the pod runs on the storage node. NFS always uses its NFSv4.2 network mount so the dataset has one publication and recovery path. Provisioning an NFS volume with `localAttach: true` or the manual StorageClass parameter fails validation.
+This page covers block volumes. For adopted directories and ZFS filesystems, which mount directly on the storage node in their own way, see [Adopt an existing directory or ZFS filesystem](/docs/how-to/import-filesystem/).
+
+NFS volumes of the default driver do not support `localAttach`, even when the pod runs on the storage node. They always use the NFSv4.2 network mount so the dataset has one publication and recovery path. Provisioning an NFS volume with `localAttach: true` or the manual StorageClass parameter fails validation.
 
 ## When a publish is local
 

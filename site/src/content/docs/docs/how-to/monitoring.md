@@ -54,7 +54,7 @@ The agent and node endpoints have no authentication. They carry no volume, PV or
 | Does periodic trim work? | `pillar_csi_node_trim_operations_total` |
 | When does a loaded mTLS certificate expire? | `pillar_csi_tls_certificate_not_after_timestamp_seconds` |
 
-For how full a PVC's filesystem is, use the kubelet's `kubelet_volume_stats_*` metrics.
+For how full a PVC's filesystem is, use the kubelet's `kubelet_volume_stats_*` metrics. They do not work for an [adopted directory or ZFS filesystem](/docs/how-to/import-filesystem/), which reports only its total size. Watch the quota on the storage node instead, with `xfs_quota`, `repquota -P` or `zfs list`.
 
 ## Add alerts
 
@@ -98,23 +98,37 @@ tracing:
   endpoint: http://tempo-distributor.monitoring:4317
 ```
 
-For a collector on every node, use `http://$(HOST_IP):4317`. The connection is not encrypted unless you set `tracing.insecure: false`. To keep only part of the traces, set `tracing.samplerRatio`, for example `"0.1"` for one in ten.
+For a collector on every node, use `http://$(HOST_IP):4317`. The URL scheme decides encryption: `http://` sends traces in plaintext and `https://` uses TLS, whatever `tracing.insecure` says. To keep only part of the traces, set `tracing.samplerRatio`, for example `"0.1"` for one in ten.
 
 ## Find why one PVC is stuck
 
-Every volume span carries the PV name. A claim that is still `Pending` has no PV yet, but its name will be `pvc-` followed by the claim's UID:
-
-```sh
-echo "pvc-$(kubectl get pvc data -n app -o jsonpath='{.metadata.uid}')"
-```
-
-Search for it in Grafana Tempo:
+For a claim that stays `Pending`, search Grafana Tempo by its name. This finds the controller's attempts, with the agent calls inside them:
 
 ```text
-{ span.pillar_csi.pv.name = "pvc-0b8c7a52-..." && status = error }
+{ span.pillar_csi.pvc.name = "data" && span.pillar_csi.pvc.namespace = "app" }
 ```
 
-In Jaeger, pick `pillar-csi-controller`, `pillar-csi-agent` or `pillar-csi-node` as the service and search for the tag `pillar_csi.pv.name=pvc-0b8c7a52-...`. The worker's mount steps are in separate traces from the controller's, so search both.
+To list only the failed calls, add `&& span.error.type != nil`. Do not filter on `status = error`: a refused request, such as one with invalid settings, does not set it.
+
+For a claim that is bound while its pod does not start, search by the volume handle. This finds the controller's attach and the worker's mount, which are separate traces:
+
+```sh
+PV=$(kubectl get pvc data -n app -o jsonpath='{.spec.volumeName}')
+kubectl get pv "$PV" -o jsonpath='{.spec.csi.volumeHandle}'
+```
+
+```text
+{ span.pillar_csi.volume.id = "<volume handle>" }
+```
+
+In Jaeger, pick `pillar-csi-controller` or `pillar-csi-node` as the service and search for the same names as tags, for example `pillar_csi.pvc.name=data`.
+
+The file driver's controller does not send traces. For its claims, read the events and the log:
+
+```sh
+kubectl describe pvc data -n app
+kubectl logs -n pillar-csi deploy/pillar-csi-controller -c file-controller
+```
 
 ## Go from a log line to its trace
 

@@ -5,7 +5,7 @@ description: "Answers about pillar-csi, the ZFS zvol, ZFS dataset, LVM, NVMe-oF/
 
 ## Is pillar-csi a distributed filesystem like Ceph or Longhorn?
 
-No. pillar-csi does not replicate, stripe or pool data across nodes. Each volume is a ZFS zvol, a ZFS dataset or an LVM logical volume in a pool on one storage node, and pillar-csi exports it to the node that runs the pod. If you need a volume to survive the loss of a node, use replicated storage such as Longhorn or Rook/Ceph. The [comparison page](/docs/explanation/comparison/) covers the trade-offs.
+No. pillar-csi does not replicate, stripe or pool data across nodes. Each volume is a ZFS zvol, a ZFS dataset or an LVM logical volume in a pool on one storage node, and pillar-csi exports it to the node that runs the pod. A [directory that already exists](/docs/how-to/import-filesystem/) can be a volume too. If you need a volume to survive the loss of a node, use replicated storage such as Longhorn or Rook/Ceph. The [comparison page](/docs/explanation/comparison/) covers the trade-offs.
 
 ## Do I need RDMA or special network hardware?
 
@@ -47,7 +47,7 @@ Yes. Create one `PillarAgent` per storage node and one `PillarStore` per pool, t
 
 ## Does iSCSI need another driver? Will NFS or SMB?
 
-No. iSCSI and NFS are part of the same driver: create a `PillarProtocol` with the `iscsi` or `nfs` member and bind it to a compatible store with a `PillarStorageClass`. NFS requires a ZFS dataset (`zfs.volumeType: dataset`), uses NFSv4.2 on fixed port 2049, and supports RWX. SMB remains planned and unavailable; the API does not offer its protocol member. See the [support matrix](/docs/reference/support-matrix/).
+No. iSCSI and NFS are part of the same driver: create a `PillarProtocol` with the `iscsi` or `nfs` member and bind it to a compatible store with a `PillarStorageClass`. NFS requires a ZFS dataset (`zfs.volumeType: dataset`) or an [adopted directory](/docs/how-to/import-filesystem/), uses NFSv4.2 on fixed port 2049, and supports RWX. SMB remains planned and unavailable; the API does not offer its protocol member. See the [support matrix](/docs/reference/support-matrix/).
 
 ## How does democratic-csi compare?
 
@@ -69,6 +69,6 @@ The controller-to-agent gRPC channel can use mTLS, but it is off by default; see
 
 ## Which filesystems does it support?
 
-Block protocols format new volumes with ext4 (the default) or xfs and mount them. NFS uses an already-mounted ZFS dataset and never formats it. For NFS, `fsType` may be omitted or set to `nfs`; `mountOptions` is the only supported filesystem setting. `mkfsOptions`, enabled periodic trim, and explicit block volume mode are rejected. It never reformats a volume that already has a filesystem. With `volumeMode: Block`, the pod gets the raw NVMe or SCSI device and no filesystem is created.
+Block protocols format new volumes with ext4 (the default) or xfs and mount them. NFS uses a mounted ZFS dataset or an adopted directory and never formats it. For NFS, `fsType` may be omitted or set to `nfs`; `mountOptions` is the only supported filesystem setting. `mkfsOptions`, enabled periodic trim, and explicit block volume mode are rejected. It never reformats a volume that already has a filesystem. With `volumeMode: Block`, the pod gets the raw NVMe or SCSI device and no filesystem is created.
 
 For NFS, `squash: root` is the conservative default. Select `squash: none` explicitly when a workload needs root or fsGroup initialization to reach the dataset; this is an authorization choice, not transport protection.

@@ -18,12 +18,14 @@ For block volumes, see [Import a zvol](/docs/how-to/import-zvol/) and [Adopt an 
 
 ## Choose how pods reach the files
 
-| `localAttach` | Path | Access modes | Pods run on |
-|---|---|---|---|
-| `true` | Direct mount on the storage node | Single-node modes, such as `ReadWriteOnce` | The storage node only |
-| `false` | NFSv4.2 from the storage node | Also `ReadWriteMany` | Any node with kernel NFS client support |
+The access mode of the claim decides the path:
 
-The `PillarProtocol` is NFSv4.2 in both cases. With `localAttach: true` no pod uses it to reach the data.
+| Access mode | Path | Pods run on |
+|---|---|---|
+| `ReadWriteOnce`, `ReadWriteOncePod` | Direct mount on the storage node | The storage node only |
+| `ReadWriteMany`, `ReadOnlyMany` | NFSv4.2 from the storage node | Any node with kernel NFS client support |
+
+To use the files from another node, request `ReadWriteMany` even if only one pod needs them. A class with `localAttach: true` accepts only the first row. The `PillarProtocol` is NFSv4.2 in both cases.
 
 ## Prepare the source
 
@@ -40,7 +42,7 @@ sudo xfs_quota -x \
   /srv/pillar
 ```
 
-On ext4, `setquota` counts in KiB:
+On ext4, the filesystem also needs the `project` and `quota` features. `setquota` counts in KiB:
 
 ```sh
 sudo chattr -R -p 42 /srv/pillar/app-data
@@ -62,7 +64,12 @@ The dataset must sit directly below the pool and parent dataset that you give to
 sudo zfs set refquota=20G tank/k8s/existing-dataset
 ```
 
-A quota that also counts snapshots or child datasets is refused when the dataset has any. Use `refquota` to avoid that.
+`refquota` limits only the dataset's own data. The claim is refused if:
+
+- only `quota` is set, or it is smaller than `refquota`, and the dataset has snapshots, child datasets or a `refreservation`;
+- `quota` is too small to hold `refquota` plus the space those already use;
+- a parent dataset has a `quota` smaller than the claim;
+- a child filesystem of the dataset is mounted.
 
 ## Turn on the file driver
 
@@ -73,7 +80,7 @@ Add the file driver and the backend to your Helm values. Keep the `agent.backend
 fileDriver:
   enabled: true
   nfs:
-    enabled: true # serve directories over NFS; leave false if every directory uses localAttach
+    enabled: true # serve directories over NFS; not needed for ReadWriteOnce claims
 
 agent:
   backends:
@@ -166,7 +173,7 @@ spec:
     volumeBindingMode: WaitForFirstConsumer
 ```
 
-For direct mounts on the storage node, create a class with `localAttach: true`. For the ZFS filesystem, set `storeRef: existing-datasets`.
+This class also serves `ReadWriteOnce` claims, as direct mounts on the storage node. To allow nothing else, set `localAttach: true`. For the ZFS filesystem, set `storeRef: existing-datasets`.
 
 ## Claim the source
 
@@ -196,11 +203,15 @@ metadata:
     pillar-csi.bhyoo.com/import-zfs-dataset: tank/k8s/existing-dataset
 ```
 
-A claim can carry only one import annotation. If the claim stays `Pending`, `kubectl describe pvc shared-app-data` shows why the source was refused.
+A claim can carry only one import annotation.
+
+The class uses `WaitForFirstConsumer`, so the claim stays `Pending` until a pod uses it. pillar-csi checks the source only then. If the claim is still `Pending` after you create the pod, `kubectl describe pvc shared-app-data` shows why the source was refused.
 
 ## While the volume exists
 
 pillar-csi records the source's identity: the filesystem UUID, root inode and project ID of a directory, or the GUID of a dataset. It checks that identity and the quota again on retries and later operations. If you replace the directory, change its quota or project ID, or move the configured root, those operations are refused.
+
+Kubernetes volume metrics show only the total size of an adopted source, not how full it is. Watch the quota on the storage node instead.
 
 Deleting the volume ends its NFS export and removes it from pillar-csi. The original directory or dataset stays. This differs from an [imported zvol](/docs/how-to/import-zvol/), which `reclaimPolicy: Delete` destroys.
 

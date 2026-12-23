@@ -34,7 +34,7 @@ helm upgrade --install pillar-csi oci://ghcr.io/isac322/charts/pillar-csi \
 | `metrics.podMonitor.enabled` | `false` | Renders prometheus-operator PodMonitors. Needs the `monitoring.coreos.com/v1` PodMonitor CRD; the render fails with a clear message without it. `interval`, `scrapeTimeout` and `labels` apply to every PodMonitor. |
 | `tracing.enabled` | `false` | Renders the `OTEL_*` environment into the controller, agent and node. The render fails if `tracing.endpoint` is empty. |
 | `tracing.endpoint` | `""` | OTLP/gRPC endpoint, for example `http://tempo-distributor.monitoring:4317`, or `http://$(HOST_IP):4317` for a collector on each node. `HOST_IP` is set in the controller, agent and node containers. |
-| `tracing.insecure` | `true` | Sets `OTEL_EXPORTER_OTLP_INSECURE`. |
+| `tracing.insecure` | `true` | Sets `OTEL_EXPORTER_OTLP_INSECURE`. It has no effect when `tracing.endpoint` has a scheme: `http://` is always plaintext and `https://` always TLS. |
 | `tracing.samplerRatio` | `"1.0"` | Sets `OTEL_TRACES_SAMPLER_ARG`: the fraction of new traces to keep, from 0 to 1. A value that doesn't parse stops the binary at startup. |
 
 What the PodMonitors scrape:
@@ -211,10 +211,10 @@ Names:
 | attribute | value |
 |---|---|
 | `pillar_csi.volume.id` | The CSI volume ID. |
-| `pillar_csi.pv.name` | The PV name, which is also the PillarVolumeState name. For a Pending PVC it is `pvc-<PVC uid>`. |
+| `pillar_csi.pv.name` | The PV name, which is also the PillarVolumeState name. For a Pending PVC it is `pvc-<PVC uid>`. For an imported or adopted volume it is the last part of the volume ID instead, not the PV name: search by `pillar_csi.volume.id` or `pillar_csi.pvc.name`. |
 | `pillar_csi.agent.name` | PillarAgent name. |
 | `pillar_csi.protocol.type` | `nvmeof-tcp`, `iscsi`, `nfs` |
-| `pillar_csi.backend.type` | `zfs-zvol`, `zfs-dataset`, `lvm-lv`, `directory` |
+| `pillar_csi.backend.type` | `zfs-zvol`, `zfs-dataset`, `lvm-lv`, `directory`. Agent spans (SP5) report `other` for ZFS datasets and directories. |
 | `pillar_csi.pool.name` | Pool or VG name. |
 
 The agent only knows `<pool>/<pv>`, so SP5 sets `pillar_csi.pv.name` and `pillar_csi.pool.name` (plus `pillar_csi.backend.type`).
@@ -284,7 +284,7 @@ An NVMe device wait timeout (SP11 `error.type=timeout`) reaches Kubernetes as No
 
 ## Find the traces of a PVC, PV or Pod
 
-Every volume span carries `pillar_csi.pv.name`. Get the PV name of a PVC:
+Volume spans carry `pillar_csi.pv.name`. For imported and adopted volumes that value is not the PV name, so search by `pillar_csi.pvc.name` or `pillar_csi.volume.id`. The file driver's controller sends no traces. Get the PV name of a PVC:
 
 ```sh
 kubectl get pvc data -n app -o jsonpath='{.spec.volumeName}'
@@ -298,8 +298,8 @@ TraceQL (Grafana Tempo):
 # Every trace of the volume: controller, agent and node
 { span.pillar_csi.pv.name = "pvc-0b8c7a52-..." }
 
-# Only the failures
-{ span.pillar_csi.pv.name = "pvc-0b8c7a52-..." && status = error }
+# Only the failures (status = error misses refused requests such as InvalidArgument)
+{ span.pillar_csi.pv.name = "pvc-0b8c7a52-..." && span.error.type != nil }
 
 # By PVC name (controller spans only)
 { span.pillar_csi.pvc.name = "data" && span.pillar_csi.pvc.namespace = "app" }
