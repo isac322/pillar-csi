@@ -8,13 +8,17 @@ const themeBtn = document.querySelector<HTMLButtonElement>('[data-theme-toggle]'
 const syncThemeLabel = () =>
 	themeBtn?.setAttribute('aria-label', root.dataset.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
 syncThemeLabel();
-systemDark.addEventListener('change', syncThemeLabel); // Head.astro has already applied the new theme
+// Head.astro has already applied the theme when these run.
+systemDark.addEventListener('change', syncThemeLabel);
+addEventListener('pageshow', syncThemeLabel);
 themeBtn?.addEventListener('click', () => {
 	const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
 	root.dataset.theme = next;
 	// Choosing what the system already shows means following the system again.
-	if ((next === 'dark') === systemDark.matches) localStorage.removeItem('pcsi-theme');
-	else localStorage.setItem('pcsi-theme', next);
+	try {
+		if ((next === 'dark') === systemDark.matches) localStorage.removeItem('pcsi-theme');
+		else localStorage.setItem('pcsi-theme', next);
+	} catch {} // storage is blocked: the choice lasts for this page
 	syncThemeLabel();
 });
 

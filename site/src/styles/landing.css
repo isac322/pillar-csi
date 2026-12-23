@@ -10,6 +10,8 @@
   --host: linear-gradient(#cfdbd5, #c5d3cc);
   --host-fg: #2f4a41;
   --drawer: #dde6e1;
+  --hair: rgb(17 42 35 / 0.09);
+  --divider: rgb(17 42 35 / 0.2);
   --band: radial-gradient(60rem 38rem at 47% 62%, #2b5d4c, transparent 72%), linear-gradient(#143329, #12302690), #15352b;
 }
 [data-theme='dark'] .landing {
@@ -24,6 +26,8 @@
   --host: linear-gradient(#1d372f, #1a332b);
   --host-fg: #c3d0c8;
   --drawer: #182f28;
+  --hair: var(--rule);
+  --divider: var(--line);
   --band: radial-gradient(60rem 38rem at 47% 62%, #346b58, transparent 72%), #1c4236;
 }
 .wrap {
@@ -206,7 +210,7 @@ html:not(.js) :is(.fig-tools, .stepper, .tool-btn) { display: none; }
   overflow: hidden;
   border-radius: 20px;
   background: var(--tray);
-  box-shadow: var(--lit), 0 0 0 1px var(--rule), var(--sheet);
+  box-shadow: var(--lit), 0 0 0 1px var(--hair), var(--sheet);
 }
 .inv-sheet h3 { font: 700 1.125rem/1.2 var(--display); }
 .inv-box { padding: 2rem clamp(1.25rem, 2.6vw, 2.5rem) 2rem; }
@@ -222,7 +226,7 @@ html:not(.js) :is(.fig-tools, .stepper, .tool-btn) { display: none; }
   .bits li:hover .loose-part { transform: translateY(-9px); }
   .bits li:hover .loose-shadow { transform: translate(7px, -1px); opacity: 0.55; }
 }
-.inv-host { display: flex; flex-direction: column; padding: 2rem clamp(1.25rem, 2.4vw, 2.25rem) 1rem; background: var(--host); box-shadow: inset 1px 0 0 var(--rule); }
+.inv-host { display: flex; flex-direction: column; padding: 2rem clamp(1.25rem, 2.4vw, 2.25rem) 1rem; background: var(--host); box-shadow: inset 1px 0 0 var(--hair); }
 .inv-host dl { margin: 1.1rem 0 1rem; }
 .inv-host dt { margin-top: 1rem; font-weight: 640; }
 .inv-host dd { margin: 0.15rem 0 0; color: var(--host-fg); line-height: 1.55; }
@@ -323,10 +327,11 @@ html:not(.js) :is(.fig-tools, .stepper, .tool-btn) { display: none; }
 .closing { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(2.5rem, 6vw, 6rem); align-items: center; padding-block: clamp(4rem, 7vw, 6.5rem) 3.5rem; }
 .closing h2 { font-size: clamp(1.8rem, 2.7vw, 2.5rem); }
 .notes ul { margin: 1.5rem 0 0; padding: 0; list-style: none; }
-.notes li { max-width: 60ch; padding-block: 1.15rem; border-top: 1px solid var(--line); color: var(--fg-2); }
+.notes li { max-width: 60ch; padding-block: 1.15rem; border-top: 1px solid var(--divider); color: var(--fg-2); }
 .notes li strong { color: var(--fg); font-weight: 660; }
 .notes li:last-child { padding-bottom: 0; }
 .start {
+  --focus: var(--ink);
   position: relative;
   overflow: hidden;
   padding: clamp(1.75rem, 3.2vw, 2.75rem);
@@ -373,7 +378,7 @@ html:not(.js) :is(.fig-tools, .stepper, .tool-btn) { display: none; }
   .js .steps-text li.is-current { animation: step-in 420ms var(--ease); }
   .bits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bits li { grid-template-rows: 8.5rem auto; }
-  .inv-host { box-shadow: inset 0 1px 0 var(--rule); }
+  .inv-host { box-shadow: inset 0 1px 0 var(--hair); }
   .inv-tools { grid-template-columns: minmax(0, 1fr); padding-block: 1.5rem; }
   .inv-tools ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.5rem; }
   .inv-tools .loose { width: 74px; height: 56px; }
