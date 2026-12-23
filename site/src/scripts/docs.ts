@@ -207,8 +207,7 @@ const status = document.querySelector<HTMLElement>('[data-search-status]');
 const start = document.querySelector<HTMLElement>('[data-search-start]');
 let pagefind: Pagefind | null = null;
 let seq = 0;
-let settled = 0; // the seq whose results are on screen
-let openWhenSettled = false;
+let openWhenReady = false; // Enter was pressed before the results arrived
 
 async function getPagefind(): Promise<Pagefind | null> {
 	if (pagefind) return pagefind;
@@ -233,6 +232,7 @@ function openSearch() {
 
 document.querySelector('[data-search-open]')?.addEventListener('click', openSearch);
 document.querySelector('[data-search-close]')?.addEventListener('click', () => dialog?.close());
+dialog?.addEventListener('close', () => (openWhenReady = false));
 dialog?.addEventListener('click', (e) => {
 	if (e.target === dialog) dialog.close();
 });
@@ -248,13 +248,13 @@ addEventListener('keydown', (e) => {
 
 /* Arrow keys walk the links; Enter in the box opens the first one, once the results match what was typed. */
 dialog?.addEventListener('keydown', (e) => {
-	const links = [...dialog.querySelectorAll<HTMLAnchorElement>('li a')].filter((a) => a.offsetParent);
+	const links = [...dialog.querySelectorAll<HTMLAnchorElement>('li a')].filter((a) => a.offsetParent && !a.closest('[inert]'));
 	const cur = links.indexOf(document.activeElement as HTMLAnchorElement);
 	if (e.key === 'ArrowDown') links[Math.min(cur + 1, links.length - 1)]?.focus();
 	else if (e.key === 'ArrowUp') (cur > 0 ? links[cur - 1] : input)?.focus();
 	else if (e.key === 'Enter' && e.target === input && !e.isComposing) {
-		if (settled === seq) links[0]?.click();
-		else openWhenSettled = true;
+		if (links[0]) links[0].click();
+		else openWhenReady = true;
 	} else return;
 	e.preventDefault();
 });
@@ -263,12 +263,12 @@ input?.addEventListener('input', async () => {
 	const q = input.value.trim();
 	if (start) start.hidden = q !== '';
 	const mine = ++seq;
-	openWhenSettled = false;
+	openWhenReady = false;
 	if (!list || !status) return;
+	list.inert = q !== ''; // results on screen belong to the previous query until the new ones replace them
 	if (!q) {
 		list.replaceChildren();
 		status.textContent = 'Often needed';
-		settled = mine;
 		return;
 	}
 	const pf = await getPagefind();
@@ -306,6 +306,6 @@ input?.addEventListener('input', async () => {
 			return li;
 		}),
 	);
-	settled = mine;
-	if (openWhenSettled && dialog?.open) list.querySelector('a')?.click();
+	list.inert = false;
+	if (openWhenReady) list.querySelector('a')?.click();
 });
