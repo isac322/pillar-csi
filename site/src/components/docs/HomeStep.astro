@@ -1,0 +1,22 @@
+---
+import Part from '../Part.astro';
+import { emptyBox } from '../../lib/scene';
+
+interface Props {
+	title: string;
+	art: 'pool' | 'carton' | 'pod';
+}
+
+const { title, art } = Astro.props;
+const box = art === 'carton' ? emptyBox() : undefined;
+---
+
+<li class="home-step">
+	<div class="home-art">
+		{box ? <svg class="scene" viewBox={box.view} aria-hidden="true" set:html={box.body} /> : <Part name={art === 'pool' ? 'l-host' : 'pod'} />}
+	</div>
+	<div class="home-step-body">
+		<h2>{title}</h2>
+		<slot />
+	</div>
+</li>

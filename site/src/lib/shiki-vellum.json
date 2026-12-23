@@ -9,6 +9,7 @@
 		{ "settings": { "foreground": "#F1EAD6" } },
 		{ "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#93A69B", "fontStyle": "italic" } },
 		{ "scope": ["string", "string.quoted", "string.unquoted.plain", "markup.inline.raw"], "settings": { "foreground": "#E2C27A" } },
+		{ "scope": ["string.unquoted.argument.shell", "constant.other.option"], "settings": { "foreground": "#F1EAD6" } },
 		{ "scope": ["constant.numeric", "constant.language", "constant.character", "support.constant"], "settings": { "foreground": "#F0A77E" } },
 		{ "scope": ["keyword", "storage", "keyword.control", "keyword.operator.logical"], "settings": { "foreground": "#8FD0AF" } },
 		{ "scope": ["entity.name.tag", "entity.name.tag.yaml", "support.type.property-name", "meta.object-literal.key"], "settings": { "foreground": "#9FD3C0" } },

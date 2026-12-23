@@ -1,0 +1,17 @@
+{
+	"name": "pillar-paper",
+	"type": "light",
+	"colors": { "editor.background": "#EFF4F0", "editor.foreground": "#22352E" },
+	"tokenColors": [
+		{ "settings": { "foreground": "#22352E" } },
+		{ "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#5A6E65" } },
+		{ "scope": ["string", "string.quoted", "string.unquoted.plain", "markup.inline.raw"], "settings": { "foreground": "#765209" } },
+		{ "scope": ["string.unquoted.argument.shell", "constant.other.option"], "settings": { "foreground": "#22352E" } },
+		{ "scope": ["constant.numeric", "constant.language", "constant.character", "support.constant"], "settings": { "foreground": "#8A4218" } },
+		{ "scope": ["keyword", "storage", "keyword.control", "keyword.operator.logical"], "settings": { "foreground": "#1F6B52" } },
+		{ "scope": ["entity.name.tag", "entity.name.tag.yaml", "support.type.property-name", "meta.object-literal.key"], "settings": { "foreground": "#1F5F4A" } },
+		{ "scope": ["entity.name.function", "support.function", "support.function.builtin"], "settings": { "foreground": "#15463A" } },
+		{ "scope": ["variable", "variable.other", "variable.parameter"], "settings": { "foreground": "#22352E" } },
+		{ "scope": ["punctuation", "keyword.operator", "meta.brace"], "settings": { "foreground": "#566A61" } }
+	]
+}

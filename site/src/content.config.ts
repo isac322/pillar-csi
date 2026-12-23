@@ -8,10 +8,6 @@ const docs = defineCollection({
 		.object({
 			title: z.string(),
 			description: z.string().optional(),
-			sidebar: z
-				.object({ order: z.number().optional(), label: z.string().optional() })
-				.passthrough()
-				.optional(),
 			tableOfContents: z
 				.union([z.boolean(), z.object({ minHeadingLevel: z.number().optional(), maxHeadingLevel: z.number().optional() })])
 				.optional(),

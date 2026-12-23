@@ -1,8 +1,6 @@
 ---
 title: Fencing and consistency
 description: "How pillar-csi fences stale operations with publication generations, keeps block RWO volumes on one node, tracks NFS RWX ACL membership, and preserves export state across storage reboots."
-sidebar:
-  order: 2
 ---
 
 A CSI driver that exports block devices or NFS filesystems over the network can corrupt data when access is not fenced. Two nodes can mount the same ext4 filesystem, or a stale request can re-grant access after a revoke. NFS intentionally permits concurrent RWX mounts, so its node-IP ACL membership and owned export state must remain exact. This page describes how pillar-csi prevents unsafe block sharing and fails closed when it cannot prove an operation is safe.

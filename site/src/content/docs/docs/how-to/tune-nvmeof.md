@@ -1,8 +1,6 @@
 ---
 title: Tune NVMe-oF/TCP settings
 description: Set the NVMe-oF/TCP port, host ACL, queue size, in-capsule data size, maximum data transfer size, ctrlLossTmo, reconnectDelay and header/data digests per PillarProtocol, binding or volume in pillar-csi.
-sidebar:
-  order: 5
 ---
 
 A `PillarProtocol` holds the NVMe-oF/TCP settings under `spec.protocol.nvmeofTcp`. pillar-csi ships one default of its own, a 4 MiB `maxDataTransferSize`; every other tuning field you leave unset keeps the Linux kernel default. For iSCSI settings under `spec.protocol.iscsi`, see [Configure iSCSI](/docs/how-to/configure-iscsi/).

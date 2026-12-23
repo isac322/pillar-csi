@@ -1,8 +1,6 @@
 ---
 title: Prerequisites
 description: "Host and cluster requirements for pillar-csi: kernel support for NVMe-oF, iSCSI or NFS, Kubernetes and Helm versions, file systems, kubelet paths, and ports."
-sidebar:
-  order: 1
 ---
 
 pillar-csi runs its data path in the Linux kernel: storage nodes export block volumes with the kernel NVMe-oF or LIO iSCSI target, or serve ZFS datasets with the kernel NFS server; workers connect with the matching initiator or NFS client. Container images carry the user-space tools the driver runs. Hosts provide kernel support and the storage pool, because a container cannot supply either.

@@ -3,8 +3,6 @@
 ---
 title: CRD reference
 description: "Field reference for the pillar-csi v1alpha1 CRDs: PillarAgent, PillarStore, PillarProtocol, PillarStorageClass and PillarVolumeState, from the Go types."
-sidebar:
-  order: 3
 tableOfContents:
   maxHeadingLevel: 4
 ---

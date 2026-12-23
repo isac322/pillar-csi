@@ -1,8 +1,6 @@
 ---
 title: Prepare an LVM storage node
 description: "Set up a Linux host as a pillar-csi LVM storage node: load the NVMe-oF or iSCSI target modules at boot, create a volume group and thin pool, and register the node."
-sidebar:
-  order: 3
 ---
 
 An LVM storage node is a Kubernetes node with a volume group that pillar-csi carves into logical volumes and exports over NVMe-oF/TCP or iSCSI. This guide covers the one-time operating system setup such a node needs, then registers it with the controller. Run the host commands as root on the storage node.

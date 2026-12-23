@@ -1,8 +1,6 @@
 ---
 title: Support matrix
 description: "What pillar-csi supports: CSI capabilities, access and volume modes, ZFS and LVM backends, NVMe-oF/TCP, iSCSI and NFSv4.2, and features not supported yet."
-sidebar:
-  order: 2
 ---
 
 This page describes the current pillar-csi release. The CSI driver name is `pillar-csi.bhyoo.com`.

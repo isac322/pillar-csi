@@ -1,0 +1,9 @@
+---
+// One loose part standing on the page with its own shadow.
+import { looseView } from '../lib/scene';
+interface Props { name: string; width?: number; scale?: number; class?: string }
+const { name, width, scale = 48, class: cls } = Astro.props;
+const v = looseView(name, scale);
+const w = width ?? Math.round(Number(v.view.split(' ')[2]));
+---
+<svg class:list={['loose', cls]} viewBox={v.view} width={w} height={Math.round(w / v.ratio)} aria-hidden="true"><g class="loose-shadow" set:html={v.body.shadow} /><g class="loose-part" set:html={v.body.part} /></svg>

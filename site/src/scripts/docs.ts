@@ -25,19 +25,33 @@ function setMenu(open: boolean) {
 	menuBtn?.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
 	if (scrim) scrim.hidden = !open;
 	for (const sel of behindDrawer) document.querySelector<HTMLElement>(sel)?.toggleAttribute('inert', open);
-	if (open) (nav?.querySelector<HTMLElement>('.active') ?? nav?.querySelector<HTMLElement>('a'))?.focus();
+	if (open) nav?.querySelector<HTMLElement>('[aria-current]')?.focus();
 	else if (nav?.contains(document.activeElement)) menuBtn?.focus();
 }
 menuBtn?.addEventListener('click', () => setMenu(!document.body.classList.contains('nav-open')));
 scrim?.addEventListener('click', () => setMenu(false));
 
-/* Scroll only the sidebar (never the window) so the active sheet sits mid-list. */
+/* Menu groups the reader opened stay open for the visit; the current page's group is always open. */
+const OPEN_KEY = 'pcsi-nav-open';
+const navGroups = [...document.querySelectorAll<HTMLDetailsElement>('[data-nav-group]')];
+const openGroups: string[] = JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? '[]');
+for (const g of navGroups) {
+	if (openGroups.includes(g.dataset.navGroup!)) g.open = true;
+	g.querySelector('summary')?.addEventListener('click', () => {
+		// The click fires before the group toggles.
+		const rest = openGroups.filter((l) => l !== g.dataset.navGroup);
+		openGroups.splice(0, openGroups.length, ...rest, ...(g.open ? [] : [g.dataset.navGroup!]));
+		sessionStorage.setItem(OPEN_KEY, JSON.stringify(openGroups));
+	});
+}
+
+/* Scroll only the box (never the window) to bring an item into view. */
 function revealIn(box: HTMLElement | null | undefined, item: HTMLElement | null | undefined, at = 0.5) {
 	if (!box || !item) return;
 	const top = item.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
 	box.scrollTop = Math.max(0, top - box.clientHeight * at + item.offsetHeight / 2);
 }
-revealIn(nav, nav?.querySelector<HTMLElement>('.active'));
+revealIn(nav, nav?.querySelector<HTMLElement>('[aria-current]'));
 
 /* Wide tables: fade the hidden edge and show a "scroll sideways" cue while a table overflows */
 for (const wrap of document.querySelectorAll<HTMLElement>('.table-wrap')) {
@@ -60,6 +74,14 @@ const TAB_KEY = 'pcsi-tabs';
 const tabStore: Record<string, string> = JSON.parse(localStorage.getItem(TAB_KEY) ?? '{}');
 const tabGroups = [...document.querySelectorAll<HTMLElement>('[data-tabs]')];
 
+/** Slide the brass marker under the selected tab. */
+function seatMarker(list: HTMLElement) {
+	const tab = list.querySelector<HTMLElement>(':scope > [aria-selected="true"]');
+	if (!tab) return;
+	const box = { x: tab.offsetLeft, y: tab.offsetTop, w: tab.offsetWidth, h: tab.offsetHeight };
+	for (const [k, v] of Object.entries(box)) list.style.setProperty(`--${k}`, `${v}px`);
+}
+
 function selectTab(group: HTMLElement, label: string, focus = false) {
 	const tabs = [...group.querySelectorAll<HTMLButtonElement>(':scope > .tab-list > [role="tab"]')];
 	const panels = [...group.querySelectorAll<HTMLElement>(':scope > .tab-panels > .tab-panel')];
@@ -70,6 +92,7 @@ function selectTab(group: HTMLElement, label: string, focus = false) {
 		t.tabIndex = i === idx ? 0 : -1;
 	});
 	panels.forEach((p, i) => (p.hidden = i !== idx));
+	seatMarker(tabs[idx].parentElement!);
 	if (focus) tabs[idx].focus();
 }
 
@@ -84,6 +107,8 @@ for (const group of tabGroups) {
 		p.tabIndex = 0;
 	});
 	group.classList.add('is-ready');
+	const list = group.querySelector<HTMLElement>(':scope > .tab-list');
+	if (list) new ResizeObserver(() => seatMarker(list)).observe(list);
 	const key = group.dataset.syncKey;
 	selectTab(group, (key && tabStore[key]) || tabs[0]?.dataset.label || '');
 
@@ -137,18 +162,22 @@ document.addEventListener('click', async (e) => {
 	}, 1600);
 });
 
-/* Table of contents: mark the section in view, and keep the marked entry visible in a tall TOC */
+/* Table of contents: mark the section in view, open its subsections, and keep the entry visible */
 const tocLinks = new Map([...document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]')].map((a) => [a.dataset.tocLink!, a]));
 if (tocLinks.size) {
 	const toc = document.querySelector<HTMLElement>('.d-toc');
 	const heads = [...tocLinks.keys()].map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[];
+	const parts = [...document.querySelectorAll<HTMLElement>('[data-toc-section]')];
+	toc?.classList.add('is-ready');
 	let last: HTMLAnchorElement | undefined;
 	const onScroll = () => {
 		let current = heads[0];
 		for (const h of heads) if (h.getBoundingClientRect().top < 140) current = h;
 		const link = tocLinks.get(current?.id ?? '');
+		if (link === last) return;
 		tocLinks.forEach((a) => a.classList.toggle('is-current', a === link));
-		if (link && link !== last && toc && toc.scrollHeight > toc.clientHeight) {
+		parts.forEach((p) => p.classList.toggle('is-open', p.contains(link ?? null)));
+		if (link && toc && toc.scrollHeight > toc.clientHeight) {
 			const lt = link.getBoundingClientRect().top - toc.getBoundingClientRect().top;
 			if (lt < 0 || lt > toc.clientHeight - link.offsetHeight) revealIn(toc, link, 1 / 3);
 		}
@@ -175,8 +204,10 @@ const dialog = document.querySelector<HTMLDialogElement>('[data-search]');
 const input = document.querySelector<HTMLInputElement>('[data-search-input]');
 const list = document.querySelector<HTMLOListElement>('[data-search-results]');
 const status = document.querySelector<HTMLElement>('[data-search-status]');
+const start = document.querySelector<HTMLElement>('[data-search-start]');
 let pagefind: Pagefind | null = null;
 let seq = 0;
+let openWhenReady = false; // Enter was pressed before the results arrived
 
 async function getPagefind(): Promise<Pagefind | null> {
 	if (pagefind) return pagefind;
@@ -201,6 +232,7 @@ function openSearch() {
 
 document.querySelector('[data-search-open]')?.addEventListener('click', openSearch);
 document.querySelector('[data-search-close]')?.addEventListener('click', () => dialog?.close());
+dialog?.addEventListener('close', () => (openWhenReady = false));
 dialog?.addEventListener('click', (e) => {
 	if (e.target === dialog) dialog.close();
 });
@@ -214,13 +246,29 @@ addEventListener('keydown', (e) => {
 	if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setMenu(false);
 });
 
+/* Arrow keys walk the links; Enter in the box opens the first one, once the results match what was typed. */
+dialog?.addEventListener('keydown', (e) => {
+	const links = [...dialog.querySelectorAll<HTMLAnchorElement>('li a')].filter((a) => a.offsetParent && !a.closest('[inert]'));
+	const cur = links.indexOf(document.activeElement as HTMLAnchorElement);
+	if (e.key === 'ArrowDown') links[Math.min(cur + 1, links.length - 1)]?.focus();
+	else if (e.key === 'ArrowUp') (cur > 0 ? links[cur - 1] : input)?.focus();
+	else if (e.key === 'Enter' && e.target === input && !e.isComposing) {
+		if (links[0]) links[0].click();
+		else openWhenReady = true;
+	} else return;
+	e.preventDefault();
+});
+
 input?.addEventListener('input', async () => {
 	const q = input.value.trim();
+	if (start) start.hidden = q !== '';
 	const mine = ++seq;
+	openWhenReady = false;
 	if (!list || !status) return;
+	list.inert = q !== ''; // results on screen belong to the previous query until the new ones replace them
 	if (!q) {
 		list.replaceChildren();
-		status.textContent = 'Type to search every page.';
+		status.textContent = 'Often needed';
 		return;
 	}
 	const pf = await getPagefind();
@@ -258,4 +306,6 @@ input?.addEventListener('input', async () => {
 			return li;
 		}),
 	);
+	list.inert = false;
+	if (openWhenReady) list.querySelector('a')?.click();
 });

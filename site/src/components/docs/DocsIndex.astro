@@ -1,0 +1,26 @@
+---
+// Every page, by task. The same list as the menu, all open at once.
+import { groups } from '../../lib/docs';
+---
+
+<section class="docs-index" aria-labelledby="find-h" data-pagefind-ignore>
+	<h2 id="find-h">Find a page</h2>
+	<div class="index-grid">
+		{
+			groups.map((g) => (
+				<div>
+					<h3>{g.label}</h3>
+					<ul>
+						{g.items
+							.filter((i) => i.href !== '/docs/')
+							.map((i) => (
+								<li>
+									<a href={i.href}>{i.label}</a>
+								</li>
+							))}
+					</ul>
+				</div>
+			))
+		}
+	</div>
+</section>

@@ -1,8 +1,6 @@
 ---
 title: Architecture
 description: "How pillar-csi works. A controller, a storage-node agent and a node plugin export ZFS zvols and LVM volumes over NVMe-oF/TCP or iSCSI, and ZFS datasets over NFSv4.2."
-sidebar:
-  order: 1
 ---
 
 pillar-csi turns ZFS zvols, LVM logical volumes, and ZFS datasets on a storage node into Kubernetes volumes that pods can use. It runs as three workloads from one Helm release. Block data uses the Linux kernel's `nvmet` or LIO target and matching initiator; NFS datasets use the kernel NFS server and a bundled client mount helper. pillar-csi configures the endpoints and stays out of steady-state I/O.

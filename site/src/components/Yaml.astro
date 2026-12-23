@@ -1,0 +1,17 @@
+---
+interface Props {
+  code: string;
+}
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const html = Astro.props.code
+  .trim()
+  .split('\n')
+  .map((l) => {
+    if (/^\s*#/.test(l) || l === '---') return `<span class="c">${esc(l)}</span>`;
+    const m = l.match(/^(\s*(?:- )?)([\w./-]+):(.*)$/);
+    return m ? `${m[1]}<span class="k">${esc(m[2])}</span>:<span class="v">${esc(m[3])}</span>` : esc(l);
+  })
+  .join('\n');
+---
+
+<Fragment set:html={html} />

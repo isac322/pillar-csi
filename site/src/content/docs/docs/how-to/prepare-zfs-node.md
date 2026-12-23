@@ -1,8 +1,6 @@
 ---
 title: Prepare a ZFS storage node
 description: Set up a Linux host as a pillar-csi ZFS storage node. Load the NVMe-oF or iSCSI target modules at boot, create a zpool and parent dataset, and register the node.
-sidebar:
-  order: 2
 ---
 
 A ZFS storage node is a Kubernetes node with a ZFS pool that pillar-csi carves into zvols and exports over NVMe-oF/TCP or iSCSI. This guide covers the one-time operating system setup such a node needs, then registers it with the controller. Run the host commands as root on the storage node.

@@ -1,8 +1,6 @@
 ---
 title: Comparison with other drivers
 description: "pillar-csi compared with democratic-csi, Longhorn, OpenEBS LocalPV ZFS and LVM, and TopoLVM, including the cases where one of them is the better choice for you."
-sidebar:
-  order: 3
 ---
 
 Several open-source drivers put ZFS or LVM storage behind Kubernetes volumes. They answer different questions. Local drivers keep each volume on the node that holds the disk. Longhorn replicates volumes across nodes. democratic-csi and pillar-csi export volumes from a storage host to other nodes over the network.

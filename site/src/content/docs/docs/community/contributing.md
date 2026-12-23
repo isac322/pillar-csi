@@ -1,8 +1,6 @@
 ---
 title: Contributing
 description: "How to contribute to pillar-csi, the Kubernetes CSI driver for ZFS and LVM over NVMe-oF/TCP, and where to find its design documents, RFCs and test specs."
-sidebar:
-  order: 2
 ---
 
 pillar-csi is developed on GitHub at [isac322/pillar-csi](https://github.com/isac322/pillar-csi). Bug reports, questions and pull requests go there.

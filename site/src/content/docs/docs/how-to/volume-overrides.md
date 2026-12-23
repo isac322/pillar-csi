@@ -1,8 +1,6 @@
 ---
 title: Override settings per binding or per volume
 description: Configure pillar-csi with one YAML shape at every layer, and override ZFS, LVM, NVMe-oF/TCP, iSCSI, NFS structural policy and filesystem settings per PillarStorageClass or per PVC annotation.
-sidebar:
-  order: 6
 ---
 
 Every pillar-csi setting has one name and one nested YAML shape, and that shape is the same at every layer where you can set it. The subtree you write on a `PillarProtocol` is the subtree you write in a `PillarStorageClass` override and in a PVC annotation:

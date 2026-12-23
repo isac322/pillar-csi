@@ -1,8 +1,6 @@
 ---
 title: FAQ
 description: "Answers about pillar-csi, the ZFS zvol, ZFS dataset, LVM, NVMe-oF/TCP, iSCSI and NFSv4.2 CSI driver: replication, host and kernel requirements, RWX, snapshots and reboots."
-sidebar:
-  order: 1
 ---
 
 ## Is pillar-csi a distributed filesystem like Ceph or Longhorn?

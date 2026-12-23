@@ -1,8 +1,6 @@
 ---
 title: Import a zvol from another CSI driver
 description: Move a PVC from democratic-csi, openebs zfs-localpv or any other driver that stores it as a ZFS zvol to pillar-csi without copying data, by adopting the existing zvol through a PVC annotation.
-sidebar:
-  order: 13
 ---
 
 If a volume already lives as a ZFS zvol on a pillar-csi storage node, pillar-csi can take it over in place instead of copying it into a new volume. You create a PVC with the annotation `pillar-csi.bhyoo.com/import-zvol` set to the zvol's full dataset name. `CreateVolume` then adopts that zvol instead of creating one, and everything else happens as for a new volume: the PV, the `PillarVolumeState`, the NVMe-oF/TCP export and its recorded export spec, and fencing.

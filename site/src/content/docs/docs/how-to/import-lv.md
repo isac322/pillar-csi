@@ -1,8 +1,6 @@
 ---
 title: Adopt an existing LVM logical volume
 description: Hand an existing linear or thin LVM logical volume to pillar-csi through a PVC annotation, keep its data with the PreserveOriginal policy, inspect what the storage node observes, and rebind a retained volume to a new claim.
-sidebar:
-  order: 14
 ---
 
 If data already lives in an LVM logical volume (LV) on a pillar-csi storage node, pillar-csi can serve that LV in place instead of copying it into a new volume. You create a PVC with the annotation `pillar-csi.bhyoo.com/import-lv`, which names the LV and pins its LVM UUIDs. `CreateVolume` then adopts that LV instead of creating one. The PV, the `PillarVolumeState`, the NVMe-oF/TCP or iSCSI export and fencing work as for a new volume.

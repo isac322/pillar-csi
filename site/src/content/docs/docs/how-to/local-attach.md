@@ -1,8 +1,6 @@
 ---
 title: Attach volumes locally on the storage node
 description: Let pods on the storage node use a pillar-csi block zvol or logical volume directly instead of through an NVMe-oF/TCP or iSCSI loopback, and how the network export is fenced while they do. NFS volumes never use localAttach.
-sidebar:
-  order: 7
 ---
 
 By default every block consumer reaches a volume over its network protocol, NVMe-oF/TCP or iSCSI, including a pod scheduled on the storage node itself: that pod goes through a loopback connection to the kernel target on the same host. With `localAttach` enabled, a pod on the storage node uses the backend zvol or logical volume directly. Pods on every other node still use the network protocol, and a volume can move between the two paths each time it is published.
