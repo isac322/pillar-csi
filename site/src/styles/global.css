@@ -37,12 +37,16 @@
   --rule: rgb(17 42 35 / 0.14);
   --link: #1f5441;
   --focus: var(--ink);
+  --hover: rgb(17 42 35 / 0.07);
+  --btn-hover: #fff;
+  --main-face: linear-gradient(#1f4a3c, #143429);
+  --main-hover: linear-gradient(#27594a, #183d31);
 }
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg: #15352b;
-  --surface: #10291f;
-  --surface-2: #1e4538;
+  --bg: #152b24;
+  --surface: #1d3931;
+  --surface-2: #26473d;
   --fg: #f1ead6;
   --fg-2: #b9c7be;
   --line: rgb(175 200 188 / 0.24);
@@ -52,6 +56,10 @@
   --link: #e6c06a;
   --focus: var(--brass-hi);
   --code-bg: #0b1d17;
+  --hover: rgb(255 255 255 / 0.08);
+  --btn-hover: var(--surface-2);
+  --main-face: linear-gradient(#33735d, #255846);
+  --main-hover: linear-gradient(#3b806a, #2b634f);
 }
 
 *,
@@ -144,6 +152,14 @@ dd {
   top: 0.75rem;
 }
 
+/* Marks drawn for one theme */
+.logo-dark,
+.i-sun,
+[data-theme='dark'] .logo-light,
+[data-theme='dark'] .i-moon { display: none; }
+[data-theme='dark'] .logo-dark,
+[data-theme='dark'] .i-sun { display: block; }
+
 /* Buttons are small enamelled parts: lit from above, and they seat when pressed */
 .btn,
 .star-btn {
@@ -167,18 +183,15 @@ dd {
   box-shadow: var(--lit), 0 0 0 1px var(--line), var(--lift);
 }
 .btn:hover {
-  background: #fff;
-}
-[data-theme='dark'] .btn:hover {
-  background: var(--surface-2);
+  background: var(--btn-hover);
 }
 .btn-main {
-  background: linear-gradient(#1f4a3c, #143429);
+  background: var(--main-face);
   color: #f8f3e4;
   box-shadow: var(--lit-soft), 0 0 0 1px #112c23, 0 1px 1px rgb(12 42 32 / 0.2), 0 8px 18px -8px rgb(12 42 32 / 0.55);
 }
 .btn-main:hover {
-  background: linear-gradient(#27594a, #183d31);
+  background: var(--main-hover);
 }
 .star-btn {
   background: var(--brass-face);
@@ -235,10 +248,7 @@ dd {
   transition: background-color 180ms;
 }
 .icon-btn:hover {
-  background: rgb(17 42 35 / 0.07);
-}
-[data-theme='dark'] .icon-btn:hover {
-  background: rgb(255 255 255 / 0.08);
+  background: var(--hover);
 }
 
 /* Footer */

@@ -18,6 +18,17 @@ const og = new URL('/og.png', SITE_URL).href;
 ---
 
 <meta charset="utf-8" />
+<script is:inline>
+	(() => {
+		const system = matchMedia('(prefers-color-scheme: dark)');
+		const apply = () => {
+			const saved = localStorage.getItem('pcsi-theme');
+			document.documentElement.dataset.theme = saved ?? (system.matches ? 'dark' : 'light');
+		};
+		apply();
+		system.addEventListener('change', apply);
+	})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{title}</title>
 <meta name="description" content={description} />
