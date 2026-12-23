@@ -7,7 +7,7 @@ This page describes the current pillar-csi release. The CSI driver name is `pill
 
 ## Backends and protocols
 
-One driver serves every backend and protocol, and each combination uses the same resources: a `PillarStore` and a `PillarProtocol` joined by a `PillarStorageClass`. pillar-csi ships ZFS and LVM block volumes over NVMe-oF/TCP and iSCSI, and ZFS dataset filesystems over NFSv4.2. SMB is planned and unavailable.
+One driver serves every backend and protocol, and each combination uses the same resources: a `PillarStore` and a `PillarProtocol` joined by a `PillarStorageClass`. pillar-csi ships ZFS and LVM block volumes over NVMe-oF/TCP and iSCSI, and ZFS dataset filesystems over NFSv4.2. It can also serve directories that already exist, through the opt-in file driver. SMB is planned and unavailable.
 
 | Backend | Volume type | NVMe-oF/TCP | iSCSI | NFS | SMB |
 | --- | --- | --- | --- | --- | --- |
@@ -15,10 +15,11 @@ One driver serves every backend and protocol, and each combination uses the same
 | ZFS | Dataset (file) | Not applicable | Not applicable | Shipped | Planned |
 | LVM | Linear logical volume (block) | Shipped | Shipped | Not applicable | Not applicable |
 | LVM | Thin logical volume (block) | Shipped | Shipped | Not applicable | Not applicable |
+| Directory | Existing directory on XFS or ext4 (file), [adoption only](/docs/how-to/import-filesystem/) | Not applicable | Not applicable | Shipped, opt-in | Not applicable |
 
-A protocol exports either block devices (NVMe-oF and iSCSI) or file systems (NFS and SMB). A block volume therefore pairs only with a block protocol, and a dataset only with a file protocol.
+A protocol exports either block devices (NVMe-oF and iSCSI) or file systems (NFS and SMB). A block volume therefore pairs only with a block protocol, and a dataset or directory only with a file protocol.
 
-The API accepts `zfs` and `lvm` in `PillarStore.spec.backend`, and `nvmeofTcp`, `iscsi`, or `nfs` in `PillarProtocol.spec.protocol`. For ZFS, `volumeType` is `zvol` for block protocols and `dataset` for NFS. The `dir` backend and SMB protocol are not offered.
+The API accepts `zfs`, `lvm` and `directory` in `PillarStore.spec.backend`, and `nvmeofTcp`, `iscsi`, or `nfs` in `PillarProtocol.spec.protocol`. For ZFS, `volumeType` is `zvol` for block protocols and `dataset` for NFS. The `directory` backend only adopts directories that already exist; it never creates one for a new PVC. SMB is not offered.
 
 ### Protocol features
 
@@ -50,7 +51,7 @@ The API accepts `zfs` and `lvm` in `PillarStore.spec.backend`, and `nvmeofTcp`, 
 | Squash | `root` by default; `none` or `all` may be selected explicitly |
 | Read-only policy | `ReadOnlyMany` exports are volume-wide readonly; RWO/RWX exports are writable |
 | Online expansion | Yes, server-side dataset quota; `NodeExpansionRequired` is false |
-| Local attach | No; NFS always uses the network mount |
+| Local attach | No for volumes of the default driver, which always use the network mount. Yes for [adopted directories and ZFS filesystems](/docs/how-to/import-filesystem/). |
 | Formatting | No; `mkfsOptions`, explicit ext4/xfs and periodic trim are rejected |
 | Mount flags | `filesystem.mountOptions` only; support defaults cannot be overridden |
 | RPC TLS | Not offered |
@@ -152,10 +153,21 @@ A PVC annotation can adopt a volume that already exists on a storage node instea
 | Inspect an LV through the agent `InspectVolume` RPC | Partial | Read-only report of identity, layout, filesystem signature, exclusive-open state, consumers and exports. An unknown filesystem probe is reported as unknown, not blank. An empty consumer list does not rule out a mount the agent cannot see, which is why the exclusive-open check is reported separately. The RPC is not a separate permission: a client certificate the agent trusts can call every agent RPC. |
 | Rebind a retained adopted volume to a new PVC | Partial, manual | The same PV, `volumeHandle` and `PillarVolumeState` are bound to a replacement claim; no new `CreateVolume` runs. The operator steps are in [Rebind a retained volume](/docs/how-to/import-lv/#rebind-a-retained-volume). |
 | Recover an adopted LV after its PV or `PillarVolumeState` is lost | Partial | Requires an agent-signed observation, an operator-signed authorization, persistent agent state, exact old/new lifecycle and LV identity, and verified owner-stop evidence. Recovery records are non-serving and non-reapable until the transfer commits; missing or uncertain evidence refuses the transfer. See [Recover after metadata loss](/docs/how-to/import-lv/#recover-after-metadata-loss). |
-| Adopt an existing directory or ZFS filesystem (`import-directory`, `import-zfs-dataset`) | Partial, opt-in | Opt-in `files.pillar-csi.bhyoo.com` identity only. The source must already carry an exact finite quota equal to the request; deleting the volume keeps the original directory or dataset, and expansion is refused. See [Existing filesystem adoption annotations](/docs/reference/annotations/#existing-filesystem-adoption-annotations). |
+| Adopt an existing directory or ZFS filesystem (`import-directory`, `import-zfs-dataset`) | Partial, opt-in | Opt-in `files.pillar-csi.bhyoo.com` identity only. The source must already carry an exact finite quota equal to the request; deleting the volume keeps the original directory or dataset, and expansion is refused. See [Adopt an existing directory or ZFS filesystem](/docs/how-to/import-filesystem/). |
 | Adopt snapshots, thin snapshot origins, thin pools, mirrors, RAID or inactive LVs | Unsupported | Import never activates or converts an LV. |
 
 The pinned LV identity lives in the agent's persistent state under `/var/lib/pillar-csi/agent`, so LV adoption needs that hostPath to survive agent and node restarts. Mounting an adopted filesystem without formatting is implemented only for Linux nodes; on other platforms the stage fails with an error and never falls back to formatting. See [Adopt an existing LVM logical volume](/docs/how-to/import-lv/) for the workflow and [What is not supported](/docs/how-to/import-lv/#what-is-not-supported) for the remaining limits.
+
+## Monitoring
+
+| Feature | Supported | Default |
+| --- | --- | --- |
+| Prometheus metrics from the controller | Yes | On |
+| Prometheus metrics from the agent, node plugin and CSI sidecars | Yes | Off (`metrics.enabled`) |
+| Prometheus Operator `PodMonitor` objects | Yes | Off (`metrics.podMonitor.enabled`) |
+| OpenTelemetry traces over OTLP/gRPC | Yes | Off (`tracing.enabled`) |
+
+See [Monitor and trace pillar-csi](/docs/how-to/monitoring/).
 
 ## Security
 

@@ -146,7 +146,10 @@ For iSCSI thin provisioning against storage nodes affected by the Linux 6.19–7
 | 3260 | TCP (iSCSI) | Kernel LIO target on each storage node | Worker nodes | `PillarProtocol.spec.protocol.iscsi.port` |
 | 9808 | TCP (HTTP) | Node plugin liveness probe, bound on each node's host network | kubelet | `node.livenessPort` |
 | 9443 | TCP (HTTPS) | Admission webhook in the controller Pod, behind a Service on port 443 | Kubernetes API server | `webhook.port` |
-| 8080 | TCP (HTTP) | Controller metrics, Pod network | Prometheus | `controller.metricsPort` |
+| 8080 | TCP (HTTPS) | Controller metrics, Pod network | Prometheus | `controller.metricsPort`, `metrics.controller.secure` |
+| 9501 | TCP (HTTP) | Agent metrics, bound on each storage node's host network when `metrics.enabled` is on | Prometheus | `metrics.agent.port` |
+| 9502 | TCP (HTTP) | Node plugin metrics, bound on each node's host network when `metrics.enabled` is on | Prometheus | `metrics.node.port` |
+| 8090, 8091, 8092 | TCP (HTTP) | CSI provisioner, attacher and resizer metrics, Pod network, when `metrics.enabled` is on | Prometheus | `metrics.sidecars` |
 | 8081 | TCP (HTTP) | Controller health and readiness, Pod network | kubelet | `controller.healthProbePort` |
 | 9809 | TCP (HTTP) | Controller CSI liveness probe, Pod network | kubelet | `controller.livenessPort` |
 

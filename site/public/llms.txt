@@ -2,7 +2,7 @@
 
 > pillar-csi is a Kubernetes CSI driver that exports ZFS zvols and LVM logical volumes from storage nodes to pods over NVMe-oF/TCP or iSCSI, and ZFS datasets over NFSv4.2. It installs as one Helm release: a controller, an agent on each storage node, and a node plugin on each worker.
 
-Shipped today: ZFS zvols and datasets, LVM logical volumes, NVMe-oF/TCP, iSCSI and NFSv4.2; Filesystem and Block modes where the protocol permits; online expansion; ReadWriteOnce, ReadWriteOncePod and ReadOnlyMany, plus ReadWriteMany for NFS; optional mTLS between controller and agent. NFS uses a fixed TCP port 2049, root squash by default, and no per-volume protocol tunables. SMB is planned, not available. pillar-csi does not replicate data; each volume lives on one storage node. License: Apache-2.0. Source: https://github.com/isac322/pillar-csi
+Shipped today: ZFS zvols and datasets, LVM logical volumes, NVMe-oF/TCP, iSCSI and NFSv4.2; Filesystem and Block modes where the protocol permits; online expansion; ReadWriteOnce, ReadWriteOncePod and ReadOnlyMany, plus ReadWriteMany for NFS; adoption of existing zvols, logical volumes, directories and ZFS filesystems without copying; direct attach for pods on the storage node; Prometheus metrics and OpenTelemetry traces; optional mTLS between controller and agent. NFS uses a fixed TCP port 2049, root squash by default, and no per-volume protocol tunables. SMB is planned, not available. pillar-csi does not replicate data; each volume lives on one storage node. License: Apache-2.0. Source: https://github.com/isac322/pillar-csi
 
 ## Docs
 
@@ -10,6 +10,8 @@ Shipped today: ZFS zvols and datasets, LVM logical volumes, NVMe-oF/TCP, iSCSI a
 - [Tutorial: your first PVC](https://pillar-csi.bhyoo.com/docs/tutorials/first-pvc/): from one storage node to a Pod with a mounted volume
 - [Configure NFS](https://pillar-csi.bhyoo.com/docs/how-to/configure-nfs/): ZFS dataset backend, NFSv4.2, RWX, ACLs, expansion and recovery
 - [Install with Helm](https://pillar-csi.bhyoo.com/docs/how-to/install-helm/): chart install, values, upgrade, uninstall
+- [Import a zvol](https://pillar-csi.bhyoo.com/docs/how-to/import-zvol/), [adopt an LVM logical volume](https://pillar-csi.bhyoo.com/docs/how-to/import-lv/), [adopt a directory or ZFS filesystem](https://pillar-csi.bhyoo.com/docs/how-to/import-filesystem/): serve existing data in place
+- [Monitor and trace](https://pillar-csi.bhyoo.com/docs/how-to/monitoring/): Prometheus metrics, alerts, OpenTelemetry traces
 - [Prerequisites](https://pillar-csi.bhyoo.com/docs/reference/prerequisites/): kernel modules, Kubernetes and Helm versions, ports
 - [Support matrix](https://pillar-csi.bhyoo.com/docs/reference/support-matrix/): what is supported and what is planned
 - [Architecture](https://pillar-csi.bhyoo.com/docs/explanation/architecture/): how the controller, agent, and node plugin split the work

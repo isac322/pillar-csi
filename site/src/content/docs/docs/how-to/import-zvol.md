@@ -5,13 +5,7 @@ description: Move a PVC from democratic-csi, openebs zfs-localpv or any other dr
 
 If a volume already lives as a ZFS zvol on a pillar-csi storage node, pillar-csi can take it over in place instead of copying it into a new volume. You create a PVC with the annotation `pillar-csi.bhyoo.com/import-zvol` set to the zvol's full dataset name. `CreateVolume` then adopts that zvol instead of creating one, and everything else happens as for a new volume: the PV, the `PillarVolumeState`, the NVMe-oF/TCP export and its recorded export spec, and fencing.
 
-This works for zvols created by democratic-csi (`zfs-generic-iscsi`, `zfs-generic-nvmeof`), by openebs zfs-localpv for volumes with an `ext4` or `xfs` `fsType` (those are zvols), or by hand. It does not work for ZFS filesystem datasets. For LVM logical volumes, see [Adopt an existing LVM logical volume](/docs/how-to/import-lv/).
-
-## Existing filesystem adoption is a separate feature
-
-This guide documents zvol adoption only. Existing directory and ZFS filesystem adoption is a separate, opt-in feature that uses the `files.pillar-csi.bhyoo.com` CSI identity, `pillar-csi.bhyoo.com/import-directory`, or `pillar-csi.bhyoo.com/import-zfs-dataset`. See [Existing filesystem adoption in the project README](https://github.com/isac322/pillar-csi#existing-filesystem-adoption-opt-in) for the chart values, `PillarStore` and `PillarStorageClass` examples, exact quota prerequisite, topology, NFS/RWX mode and manual `Retain` rebinding.
-
-Filesystem adoption preserves the original directory or dataset when its CSI lifecycle is deleted. That rule does not apply to the zvol flow on this page: with `reclaimPolicy: Delete`, deleting an imported zvol still destroys it, as described below.
+This works for zvols created by democratic-csi (`zfs-generic-iscsi`, `zfs-generic-nvmeof`), by openebs zfs-localpv for volumes with an `ext4` or `xfs` `fsType` (those are zvols), or by hand. For a directory or a ZFS filesystem, see [Adopt an existing directory or ZFS filesystem](/docs/how-to/import-filesystem/). For LVM logical volumes, see [Adopt an existing LVM logical volume](/docs/how-to/import-lv/).
 
 ## What import does and does not do
 

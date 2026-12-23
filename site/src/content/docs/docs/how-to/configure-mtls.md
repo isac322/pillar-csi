@@ -55,6 +55,7 @@ Create two Secrets in the release namespace before you install. Each must contai
 |---|---|---|
 | Controller | `pillar-controller-mtls` | extended key usage `clientAuth` |
 | Agent | `pillar-agent-mtls` | extended key usage `serverAuth`, and a SAN the controller can match (see below) |
+| File node, only with the [file driver](/docs/how-to/import-filesystem/) | `pillar-file-node-mtls` | extended key usage `clientAuth`, and the URI SAN `spiffe://pillar-csi/file-node` |
 
 ```sh
 kubectl -n pillar-csi create secret generic pillar-controller-mtls \
@@ -75,7 +76,7 @@ helm upgrade --install pillar-csi oci://ghcr.io/isac322/charts/pillar-csi \
   --set mtls.enabled=true
 ```
 
-To use other Secret names, set `mtls.secretRefs.controller.secretName` and `mtls.secretRefs.agent.secretName`.
+To use other Secret names, set `mtls.secretRefs.controller.secretName`, `mtls.secretRefs.agent.secretName` and `mtls.secretRefs.fileNode.secretName`.
 
 The controller dials each agent at the address it resolves from the `PillarAgent`: the node's `InternalIP` by default (`spec.nodeRef.addressType`), or `spec.external` for an agent outside the cluster. With `mtls.serverName` empty, it checks the agent certificate against that address. You have two ways to make the check pass:
 

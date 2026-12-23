@@ -33,6 +33,8 @@ The mechanism a neighboring driver cannot copy: the data path stays in kernel-ba
 
 - Backends today: ZFS zvols, ZFS datasets, LVM logical volumes. Protocols today: NVMe-oF over TCP, iSCSI and NFSv4.2. NFS is ZFS-dataset-only; SMB remains planned and unavailable.
 - ext4 (default) or xfs for block volumes; ZFS datasets are mounted over NFS without formatting; Filesystem and Block volume modes follow protocol limits; expansion, fencing, durable state via `PillarVolumeState`.
+- Existing storage: a PVC annotation adopts a zvol, an LVM logical volume, or (opt-in file driver) a directory or ZFS filesystem without copying. Pods on the storage node can use a block volume directly (`localAttach`).
+- Observability: Prometheus metrics and OpenTelemetry traces, both opt-in except the controller's own metrics.
 - Site: English only, GitHub Pages static, canonical domain https://pillar-csi.bhyoo.com.
 - Never state performance numbers. Never name boards/devices (kernel requirements only).
 

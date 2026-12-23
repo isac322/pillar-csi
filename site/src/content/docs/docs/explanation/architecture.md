@@ -39,7 +39,7 @@ worker node
   pod gets a block device or filesystem mount
 ```
 
-The shipped protocols are NVMe-oF/TCP, iSCSI, and NFSv4.2. The shipped backends are ZFS zvols, ZFS datasets, and LVM logical volumes. SMB and directory backends are not offered.
+The shipped protocols are NVMe-oF/TCP, iSCSI, and NFSv4.2. The shipped backends are ZFS zvols, ZFS datasets, and LVM logical volumes. An opt-in [file driver](/docs/how-to/import-filesystem/) also serves directories and ZFS filesystems that already exist. SMB is not offered.
 
 ### pillar-controller
 
@@ -99,7 +99,7 @@ Configuration is split into three axes: the backend (`zfs` or `lvm`), the protoc
 
 For NFS, the ZFS dataset backend and NFS protocol are structural. `version: "4.2"` and `port: 2049` are fixed, `squash` defaults to `root`, and NFS protocol settings are not per-volume overrides. Only `filesystem.mountOptions` supplies mount flags; support defaults such as hard, NFSv4.2 and TCP cannot be contradicted. `fsType` may be omitted or set to `nfs`; `mkfsOptions`, enabled periodic trim and `localAttach` are rejected for NFS.
 
-Each axis is a union with one member per implementation, and the controller, node plugin and agent dispatch on that member. The CRDs accept the `nvmeofTcp`, `iscsi`, and `nfs` protocols and the `zfs` and `lvm` backends. SMB and directory backends are not offered.
+Each axis is a union with one member per implementation, and the controller, node plugin and agent dispatch on that member. The CRDs accept the `nvmeofTcp`, `iscsi`, and `nfs` protocols and the `zfs`, `lvm`, and `directory` backends. The `directory` backend only adopts existing directories. SMB is not offered.
 
 ## Durable state
 

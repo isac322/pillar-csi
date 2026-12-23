@@ -41,11 +41,11 @@ Match the message:
 
 | Message contains | Cause | Fix |
 |---|---|---|
-| `unsupported PVC annotation` | The PVC has a `pillar-csi.bhyoo.com/` annotation other than `backend`, `protocol`, `filesystem` or `import-zvol`, such as a 0.2 key. | Remove it. Use the YAML documents described in [Override settings](/docs/how-to/volume-overrides/). |
+| `unsupported PVC annotation` | The PVC has a `pillar-csi.bhyoo.com/` annotation that pillar-csi does not know, such as a 0.2 key. | Remove it. Use the YAML documents described in [Override settings](/docs/how-to/volume-overrides/). |
 | `pillar-csi.bhyoo.com/import-zvol` or `import of volume ... refused` | A zvol import was refused. | See the refusals in [Import a zvol from another CSI driver](/docs/how-to/import-zvol/#refusals). |
 | `is structural and cannot be set per volume` | The annotation sets `pool`, `parentDataset`, `volumeGroup`, `thinPool`, `port`, `acl`, `version`, or `squash`. | Remove the field. Create a separate `PillarStore` or `PillarProtocol` instead. |
 | `invalid NFS filesystem option` | The NFS volume sets `fsType`, nonempty `mkfsOptions`, periodic trim, `localAttach`, or contradictory support flags such as `nfsvers`/`proto`/`soft`. | Omit `fsType`, use empty `mkfsOptions`, disable periodic trim/localAttach, and keep `filesystem.mountOptions` compatible with hard NFSv4.2 TCP defaults. |
-| `NFS export requires ZFS dataset` | The NFS protocol was paired with a zvol or LVM backend. | Set `zfs.volumeType: dataset` on a ZFS store; NFS cannot export zvols, LVs, or directories. |
+| `NFS export requires ZFS dataset` | The NFS protocol was paired with a zvol or LVM backend. | Set `zfs.volumeType: dataset` on a ZFS store; NFS cannot export zvols or LVs. For a directory that already exists, use the [file driver](/docs/how-to/import-filesystem/). |
 | `ReadWriteMany` or `MULTI_NODE_MULTI_WRITER` is unsupported | The request uses RWX with a block protocol. | Bind the PVC to a ZFS dataset + NFS protocol; block protocols support only RWO, RWOP and ROX. |
 | `mkfs option ... is not allowed` | An `mkfsOptions` entry is not on the allowlist for that filesystem type. | Remove it; the message lists the allowed flags. |
 | `(named via ...) not found` | The `PillarStore`, `PillarProtocol` or `PillarStorageClass` named by the StorageClass does not exist. | Create it, or fix the name. |

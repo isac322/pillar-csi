@@ -5,7 +5,7 @@ description: "Answers about pillar-csi, the ZFS zvol, ZFS dataset, LVM, NVMe-oF/
 
 ## Is pillar-csi a distributed filesystem like Ceph or Longhorn?
 
-No. pillar-csi does not replicate, stripe or pool data across nodes. Each volume is a ZFS zvol or LVM logical volume in a pool on one storage node, and pillar-csi exports it to the node that runs the pod. If you need a volume to survive the loss of a node, use replicated storage such as Longhorn or Rook/Ceph. The [comparison page](/docs/explanation/comparison/) covers the trade-offs.
+No. pillar-csi does not replicate, stripe or pool data across nodes. Each volume is a ZFS zvol, a ZFS dataset or an LVM logical volume in a pool on one storage node, and pillar-csi exports it to the node that runs the pod. If you need a volume to survive the loss of a node, use replicated storage such as Longhorn or Rook/Ceph. The [comparison page](/docs/explanation/comparison/) covers the trade-offs.
 
 ## Do I need RDMA or special network hardware?
 
@@ -31,11 +31,15 @@ Not yet. The controller does not implement the CSI snapshot calls. You can still
 
 ## Can I grow a volume?
 
-Yes. Edit the PVC's `spec.resources.requests.storage`. The controller grows the zvol or logical volume, and the node plugin grows the filesystem. See [expand a volume](/docs/how-to/expand-volume/). An LV adopted with the `PreserveOriginal` policy is the exception: pillar-csi refuses to expand it.
+Yes. Edit the PVC's `spec.resources.requests.storage`. For a zvol or logical volume, the agent grows it and the node plugin grows the filesystem. For NFS, the agent raises the dataset's quota. See [expand a volume](/docs/how-to/expand-volume/). pillar-csi refuses to expand an adopted directory or ZFS filesystem, or an LV adopted with the `PreserveOriginal` policy.
 
 ## Can pillar-csi use a volume that already exists?
 
-Yes, with limits. The `pillar-csi.bhyoo.com/import-zvol` PVC annotation adopts a ZFS zvol, which then becomes an ordinary pillar-csi volume; see [import a zvol](/docs/how-to/import-zvol/). The `pillar-csi.bhyoo.com/import-lv` annotation adopts an active linear LV, or a thin LV of the store's thin pool, and keeps its data by default: deleting the PVC releases the LV instead of removing it. LVM adoption and metadata-loss recovery ship in 0.5.4; earlier releases do not contain them. Recovery requires an agent-signed snapshot, an operator-signed grant, persistent agent state and verified owner-stop evidence; uncertain ownership is refused. See [adopt an existing LVM logical volume](/docs/how-to/import-lv/) and the [support matrix](/docs/reference/support-matrix/).
+Yes, with limits. A PVC annotation can adopt a zvol, a logical volume, a directory or a ZFS filesystem without copying data.
+
+The `pillar-csi.bhyoo.com/import-directory` and `pillar-csi.bhyoo.com/import-zfs-dataset` annotations adopt files in place. They need the opt-in file driver, ship in 0.5.4, and always keep the source when the volume is deleted; see [adopt an existing directory or ZFS filesystem](/docs/how-to/import-filesystem/).
+
+The `pillar-csi.bhyoo.com/import-zvol` annotation adopts a ZFS zvol, which then becomes an ordinary pillar-csi volume; see [import a zvol](/docs/how-to/import-zvol/). The `pillar-csi.bhyoo.com/import-lv` annotation adopts an active linear LV, or a thin LV of the store's thin pool, and keeps its data by default: deleting the PVC releases the LV instead of removing it. LVM adoption and metadata-loss recovery ship in 0.5.4; earlier releases do not contain them. Recovery requires an agent-signed snapshot, an operator-signed grant, persistent agent state and verified owner-stop evidence; uncertain ownership is refused. See [adopt an existing LVM logical volume](/docs/how-to/import-lv/) and the [support matrix](/docs/reference/support-matrix/).
 
 ## Can I use more than one storage node or pool?
 
@@ -47,7 +51,11 @@ No. iSCSI and NFS are part of the same driver: create a `PillarProtocol` with th
 
 ## How does democratic-csi compare?
 
-Both can export ZFS zvols over NVMe-oF and iSCSI. democratic-csi manages a ZFS-on-Linux host by running commands over SSH and expects you to set up `nvmetcli` and the target ports by hand. pillar-csi runs a gRPC agent on the storage node that writes the kernel target configuration directly and reads it back. It adds LVM, fencing of stale requests and stable namespace identity across reboots, and it serves any number of pools from one Helm release. democratic-csi covers far more: TrueNAS and Synology appliances, NFS and SMB, snapshots and RWX. The [comparison page](/docs/explanation/comparison/#democratic-csi) has details and sources.
+Both can export ZFS zvols over NVMe-oF and iSCSI. democratic-csi manages a ZFS-on-Linux host by running commands over SSH and expects you to set up `nvmetcli` and the target ports by hand. pillar-csi runs a gRPC agent on the storage node that writes the kernel target configuration directly and reads it back. It adds LVM, fencing of stale requests and stable namespace identity across reboots, and it serves any number of pools from one Helm release. Both support NFS with RWX. democratic-csi covers far more: TrueNAS and Synology appliances, SMB, snapshots and clones. The [comparison page](/docs/explanation/comparison/#democratic-csi) has details and sources.
+
+## Can I monitor it?
+
+Yes. pillar-csi serves Prometheus metrics for pool space, agent health and failed operations, and it can send OpenTelemetry traces that show which step failed for one PVC. See [monitor and trace pillar-csi](/docs/how-to/monitoring/).
 
 ## What happens when the storage node reboots?
 

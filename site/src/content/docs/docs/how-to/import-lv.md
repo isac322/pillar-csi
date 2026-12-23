@@ -9,7 +9,7 @@ An adopted LV is either preserved or managed. Preserved is the default: pillar-c
 
 LV adoption ships in 0.5.4. It needs controller, node and agent images at 0.5.4 or newer. Do not create an `import-lv` claim against older images: they do not implement the annotation or the agent RPCs this page uses.
 
-For ZFS zvols, see [Import a zvol from another CSI driver](/docs/how-to/import-zvol/). The two annotations cannot be combined on one claim.
+For ZFS zvols, see [Import a zvol from another CSI driver](/docs/how-to/import-zvol/). For files, see [Adopt an existing directory or ZFS filesystem](/docs/how-to/import-filesystem/). A claim can carry only one import annotation.
 
 ## What import does and does not do
 
