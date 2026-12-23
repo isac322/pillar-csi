@@ -64,10 +64,10 @@ The dataset must sit directly below the pool and parent dataset that you give to
 sudo zfs set refquota=20G tank/k8s/existing-dataset
 ```
 
-`refquota` limits only the dataset's own data. The claim is refused if:
+`refquota` limits only the dataset's own data, while `quota` also counts its snapshots, child datasets and `refreservation`. The simplest setup is `refquota` alone. The claim is refused if:
 
-- only `quota` is set, or it is smaller than `refquota`, and the dataset has snapshots, child datasets or a `refreservation`;
-- `quota` is too small to hold `refquota` plus the space those already use;
+- `quota` is set without `refquota`, or is smaller than it, and snapshots, child datasets or a `refreservation` already use space;
+- `quota` is equal to or larger than `refquota`, but too small to hold `refquota` plus the space those already use;
 - a parent dataset has a `quota` smaller than the claim;
 - a child filesystem of the dataset is mounted.
 
