@@ -3644,7 +3644,7 @@ StorageClass는 특정 풀과 프로토콜에 묶여 있어, 변경 시 기존 P
 **목적:** Validating 웹훅이 참조된 PillarStore의 백엔드 멤버와 PillarProtocol의 프로토콜 멤버의
 호환성(`Compatible(spec.backend, spec.protocol)`)과, 바인딩 `spec.overrides`의 멤버가 참조 대상과 일치하는지를
 검증함을 확인한다. `zfs-zvol`/`lvm-lv`는 `nvmeof-tcp`/`iscsi` 블록 프로토콜에,
-`zfs-dataset`은 `nfs` 파일 프로토콜에만 호환된다. 오버라이드 멤버가 스토어의
+`zfs-dataset`과 `directory`는 `nfs` 파일 프로토콜에만 호환된다. 오버라이드 멤버가 스토어의
 백엔드와 다르면 `spec.overrides.backend`, 프로토콜과 다르면
 `spec.overrides.protocol` 경로의 Invalid로 거부된다.
 
@@ -3655,6 +3655,7 @@ StorageClass는 특정 풀과 프로토콜에 묶여 있어, 변경 시 기존 P
 | zfs (zfs-zvol) | ✅ | ✅ | ❌ |
 | lvm (lvm-lv)   | ✅ | ✅ | ❌ |
 | zfs (zfs-dataset) | ❌ | ❌ | ✅ |
+| directory (기존 디렉터리 채택 전용) | ❌ | ❌ | ✅ |
 
 | ID | 테스트 함수 | 설명 | 사전 조건 | 단계 | 기대 결과 | 커버리지 |
 |----|------------|------|----------|------|----------|---------|

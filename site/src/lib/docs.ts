@@ -46,12 +46,14 @@ const NAV: [group: string, pages: [slug: string, label: string][]][] = [
 			['how-to/local-attach', 'Attach locally'],
 			['how-to/import-zvol', 'Import a zvol'],
 			['how-to/import-lv', 'Adopt an LVM volume'],
+			['how-to/import-filesystem', 'Adopt files'],
 		],
 	],
 	[
 		'Run and repair',
 		[
 			['how-to/troubleshooting', 'Troubleshooting'],
+			['how-to/monitoring', 'Monitor and trace'],
 			['how-to/upgrade', 'Upgrade'],
 			['how-to/node-maintenance', 'Reboot or drain a node'],
 			['how-to/configure-mtls', 'Turn on mTLS'],

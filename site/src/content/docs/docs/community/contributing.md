@@ -13,7 +13,7 @@ To report a bug, [open an issue](https://github.com/isac322/pillar-csi/issues) w
 
 ## Design documents
 
-The repository keeps its design notes under `docs/`. Several are written in Korean. Some describe protocols and backends that are not implemented, such as SMB, directory backends, and future transports; NFS and the ZFS dataset backend are implemented and documented as supported.
+The repository keeps its design notes under `docs/`. Several are written in Korean. Some describe features that are not implemented, such as SMB and future transports. The [support matrix](/docs/reference/support-matrix/) lists what ships today.
 
 | Document | Contents | Language |
 | --- | --- | --- |

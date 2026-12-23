@@ -44,12 +44,13 @@ The agent reads back each kernel/configuration value it writes and returns an er
 | ZFS zvol | Shipped | Shipped | n/a | n/a |
 | LVM logical volume (linear or thin) | Shipped | Shipped | n/a | n/a |
 | ZFS dataset | n/a | n/a | Shipped | Planned |
+| Existing directory ([adoption only](https://pillar-csi.bhyoo.com/docs/how-to/import-filesystem/)) | n/a | n/a | Shipped, opt-in | n/a |
 
 SMB is still planned and unavailable; its CRD member is not part of the supported product surface. n/a marks combinations that do not apply: block backends are not shared over file protocols, and a dataset is not exported as a block device.
 
 iSCSI covers the same features as NVMe-oF/TCP: `ReadWriteOnce`, `ReadWriteOncePod`, and `ReadOnlyMany`, an ACL by initiator IQN (`acl: true`) or an open target (`acl: false`, the default), online expansion, usage stats, local attach, and recovery after agent, node plugin, or storage-node restarts. Logins can also be authenticated with CHAP or mutual CHAP, using credentials from a Kubernetes Secret ([Configure iSCSI](https://pillar-csi.bhyoo.com/docs/how-to/configure-iscsi/#authenticate-logins-with-chap)). Multipath (several portals per target) is not supported.
 
-NFS uses only ZFS datasets and supports `Filesystem` with `ReadWriteOnce`, `ReadWriteOncePod`, `ReadOnlyMany`, and `ReadWriteMany`. It uses NFSv4.2 over plain TCP on fixed port 2049, with `root` squash by default; set `squash: none` explicitly when a workload needs root or fsGroup initialization. The node mounts exports onto directories without formatting or block-device bind mounts. `acl: true` restricts volume data access to the published node IPs; an empty ACL denies volume data (an unauthorized mount may still expose an empty backing stub, not the dataset). NFS expands the server-side dataset quota online and reports `NodeExpansionRequired: false`. NFS does not support `localAttach`, block volumes, formatting, or `mkfsOptions`; use `filesystem.mountOptions` for mount flags only. RPC TLS is not offered, so do not treat NFS transport as encryp…
+NFS volumes are ZFS datasets, or existing directories that the opt-in [file driver](#existing-filesystem-adoption-opt-in) adopts. NFS supports `Filesystem` with `ReadWriteOnce`, `ReadWriteOncePod`, `ReadOnlyMany`, and `ReadWriteMany`. It uses NFSv4.2 over plain TCP on fixed port 2049, with `root` squash by default; set `squash: none` explicitly when a workload needs root or fsGroup initialization. The node mounts exports onto directories without formatting or block-device bind mounts. `acl: true` restricts volume data access to the published node IPs; an empty ACL denies volume data (an unauthorized mount may still expose an empty backing stub, not the dataset). Volumes that pillar-csi creates expand online through the server-side dataset quota, with `NodeExpansionRequired: false`, and do not support `localAttach`; adopted sources cannot be expanded. NFS does not support block volumes, formatting, or `mkfsOptions`; use `filesystem.mountOptions` for mount flags only. RPC TLS is not offered, so do not treat NFS transport as encryp…
 
 NFS deployment also requires persistent host backing for `/var/lib/pillar-csi/agent/datasets`, the dedicated NFSv4 pseudoroot beneath the chart's `agent-state` hostPath. Keep export/recovery state at `/var/lib/pillar-csi/agent/nfs` persistent, and use the canonical paths without symlinks. NFS server startup rejects a pseudoroot whose backing filesystem cannot encode export filehandles; container overlay/rootfs is not supported backing. The dedicated Kind NFS test fixture mounts a temporary `tmpfs` pseudoroot for QA only. It is not a production storage layout or an automatic fallback; production must retain persistent backing across agent and storage-node restarts. See [prerequisites](https://pillar-csi.bhyoo.com/docs/reference/prerequisites/#nfs-persistent-backing).
 
@@ -64,7 +65,7 @@ What works today:
 
 Not supported yet: SMB, snapshots, and clones. Block protocols reject `ReadWriteMany`; NFS is the only RWX protocol.
 
-LVM adoption and metadata-loss recovery are implemented on the current source revision but are not in a tagged release yet. Adoption keeps the LV and its data by default: deleting the PVC releases the LV, expansion is refused, and the node mounts the existing filesystem without formatting, checking or resizing it. Recovery requires an agent-signed observation, an operator-signed authorization, persistent agent state and verified owner-stop evidence; uncertain ownership fails closed. See [Adopt an existing LVM logical volume](https://pillar-csi.bhyoo.com/docs/how-to/import-lv/) and the [support matrix](https://pillar-csi.bhyoo.com/docs/reference/support-matrix/#adopting-existing-volumes).
+LVM adoption and metadata-loss recovery ship in 0.5.4 and later. Adoption keeps the LV and its data by default: deleting the PVC releases the LV, expansion is refused, and the node mounts the existing filesystem without formatting, checking or resizing it. Recovery requires an agent-signed observation, an operator-signed authorization, persistent agent state and verified owner-stop evidence; uncertain ownership fails closed. See [Adopt an existing LVM logical volume](https://pillar-csi.bhyoo.com/docs/how-to/import-lv/) and the [support matrix](https://pillar-csi.bhyoo.com/docs/reference/support-matrix/#adopting-existing-volumes).
 
 
 ## Compared with democratic-csi
@@ -335,7 +336,7 @@ Upgrading from 0.5.3 to 0.5.4 is a `helm upgrade`. The `PillarProtocol` CRD gain
 - Adoption of existing directories and ZFS filesystems under the opt-in `files.pillar-csi.bhyoo.com` CSI identity ([#167](https://github.com/isac322/pillar-csi/pull/167)); see "Existing filesystem adoption" below.
 - Adoption of existing LVM logical volumes and metadata-loss recovery ([#178](https://github.com/isac322/pillar-csi/pull/178)); see [Adopt an existing LVM logical volume](https://pillar-csi.bhyoo.com/docs/how-to/import-lv/).
 
-Chart values changes: the `fileDriver.*` section is new (filesystem adoption stays off unless `fileDriver.enabled: true`), and `mtls.controllerClient.fileNode` names a dedicated file-node mTLS client secret used only when the file driver is enabled. No existing value changed meaning.
+Chart values changes: the `fileDriver.*` section is new (filesystem adoption stays off unless `fileDriver.enabled: true`), and `mtls.secretRefs.fileNode` names a dedicated file-node mTLS client secret used only when the file driver is enabled. No existing value changed meaning.
 
 ### Local attach on the storage node
 
@@ -345,230 +346,9 @@ By default a pod scheduled on the storage node reaches a block volume over an NV
 
 > Existing directory and ZFS filesystem adoption ships in 0.5.4 and later. It is disabled unless you enable the file CSI identity. The existing `pillar-csi.bhyoo.com` identity and its block and dynamic NFS behavior remain unchanged.
 
-The file identity is `files.pillar-csi.bhyoo.com`. It adopts an existing directory or ZFS filesystem in place. The file driver never creates a source filesystem, formats it, changes its properties or ownership, or expands its quota.
+The file identity is `files.pillar-csi.bhyoo.com`. It serves a directory or ZFS filesystem that already exists, in place: `ReadWriteOnce` claims get a direct mount on the storage node, and `ReadWriteMany` claims use NFSv4.2 from any node. It never creates, formats, resizes or deletes the source, and never changes its properties or ownership. The source must already have a finite quota equal to the PVC request.
 
-Enable the file identity in the chart values. Keep any other `agent.backends` entries that your installation already uses; the example below adds a directory backend:
-
-```yaml
-fileDriver:
-  enabled: true
-  fsGroupPolicy: None
-  nfs:
-    enabled: true # required for ReadWriteMany; set false for local-only volumes
-
-agent:
-  backends:
-    - directory:
-        logicalPool: existing-files
-        hostRoot: /srv/pillar
-```
-
-Install chart 0.5.4 or later:
-
-```sh
-helm upgrade --install pillar-csi oci://ghcr.io/isac322/charts/pillar-csi \
-  --version 0.5.4 \
-  --namespace pillar-csi --create-namespace \
-  -f values-files.yaml
-```
-
-The `PillarAgent` must run on the storage node, and its `PillarStore` must repeat the directory backend's `logicalPool` and `hostRoot`. The protocol remains NFSv4.2 because the same binding can serve a local direct mount or an owned-host NFS mount:
-
-```yaml
-apiVersion: pillar-csi.bhyoo.com/v1alpha1
-kind: PillarAgent
-metadata:
-  name: storage-1
-spec:
-  nodeRef:
-    name: storage-1
----
-apiVersion: pillar-csi.bhyoo.com/v1alpha1
-kind: PillarStore
-metadata:
-  name: existing-files
-spec:
-  agentRef: storage-1
-  backend:
-    directory:
-      logicalPool: existing-files
-      hostRoot: /srv/pillar
----
-apiVersion: pillar-csi.bhyoo.com/v1alpha1
-kind: PillarProtocol
-metadata:
-  name: file-nfs
-spec:
-  protocol:
-    nfs:
-      version: "4.2"
-      port: 2049
-      acl: true
-      squash: root
-```
-
-### Local directory mount
-
-Use `localAttach: true` for a single-node claim. The node on which the `PillarAgent` runs is the CSI topology for this volume, and the pod receives a direct host filesystem mount. No NFS server is needed when all claims use this mode.
-
-```yaml
-apiVersion: pillar-csi.bhyoo.com/v1alpha1
-kind: PillarStorageClass
-metadata:
-  name: existing-files-local
-spec:
-  csiDriver: files.pillar-csi.bhyoo.com
-  storeRef: existing-files
-  protocolRef: file-nfs
-  localAttach: true
-  storageClass:
-    name: existing-files-local
-    reclaimPolicy: Retain
-    volumeBindingMode: WaitForFirstConsumer
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: app-data
-  annotations:
-    pillar-csi.bhyoo.com/import-directory: /srv/pillar/app-data
-spec:
-  storageClassName: existing-files-local
-  accessModes: [ReadWriteOnce]
-  volumeMode: Filesystem
-  resources:
-    requests:
-      storage: 20Gi
-```
-
-Before creating the claim, `/srv/pillar/app-data` must already exist on `storage-1`. It must be a canonical path strictly below `/srv/pillar`, on ext4 or XFS, with a nonzero preconfigured project ID and a finite enforceable project quota of exactly `20Gi` (21474836480 bytes). The controller reads the native filesystem UUID, root inode and project identity. It does not assign a project ID, set a quota, or change directory permissions. A request that differs from the existing effective quota is refused.
-
-On the first claim, the agent walks the source without changing it. Every directory and regular file must carry the project ID, directories must inherit it, every hard link of a file or symlink must be inside the source, and the project's kernel inode count must equal the number of verified unique inodes. The agent cannot read a symlink's project ID, so it never counts symlinks as project members. A source whose symlinks are not charged to the project is accepted. If the project charges any symlink, or anything outside the source, the inode counts differ and the claim is refused.
-
-### RWX directory mount
-
-Use `localAttach: false` and `ReadWriteMany` when more than one node must access the source. Set `fileDriver.nfs.enabled: true`. The chart's owned-host NFS server exports an owned proxy of the pinned source, and the file node mounts that export through real NFSv4.2. This is a remote NFS data path, not a topology label that makes a local mount reachable from another node.
-
-```yaml
-apiVersion: pillar-csi.bhyoo.com/v1alpha1
-kind: PillarStorageClass
-metadata:
-  name: existing-files-rwx
-spec:
-  csiDriver: files.pillar-csi.bhyoo.com
-  storeRef: existing-files
-  protocolRef: file-nfs
-  localAttach: false
-  storageClass:
-    name: existing-files-rwx
-    reclaimPolicy: Retain
-    volumeBindingMode: WaitForFirstConsumer
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: shared-app-data
-  annotations:
-    pillar-csi.bhyoo.com/import-directory: /srv/pillar/app-data
-spec:
-  storageClassName: existing-files-rwx
-  accessModes: [ReadWriteMany]
-  volumeMode: Filesystem
-  resources:
-    requests:
-      storage: 20Gi
-```
-
-The storage node and workers need the host filesystem and NFS kernel support described in [Why pillar-csi](#why-pillar-csi). Keep the chart's host-backed `fileDriver.proxyRoot` and persistent agent state on a filesystem suitable for NFS export filehandles. The source directory itself remains outside that proxy and is never replaced. Directories the agent creates under the proxy root get fixed modes whatever the agent's umask: intermediate directories are `0755`, so root-squashed NFS clients can traverse them, and each unmounted proxy target is `0750`. The agent does not change the mode of directories that already exist or of the source.
-
-### ZFS filesystem adoption
-
-Add a ZFS dataset placement to the agent values and create a matching store. The `PillarStore` `pool` and `parentDataset` must match the agent entry exactly:
-
-```yaml
-agent:
-  backends:
-    - zfs:
-        volumeType: dataset
-        pool: tank
-        parentDataset: k8s
-```
-
-```yaml
-apiVersion: pillar-csi.bhyoo.com/v1alpha1
-kind: PillarStore
-metadata:
-  name: existing-datasets
-spec:
-  agentRef: storage-1
-  backend:
-    zfs:
-      volumeType: dataset
-      pool: tank
-      parentDataset: k8s
----
-apiVersion: pillar-csi.bhyoo.com/v1alpha1
-kind: PillarStorageClass
-metadata:
-  name: existing-datasets-local
-spec:
-  csiDriver: files.pillar-csi.bhyoo.com
-  storeRef: existing-datasets
-  protocolRef: file-nfs
-  localAttach: true
-  storageClass:
-    name: existing-datasets-local
-    reclaimPolicy: Retain
-    volumeBindingMode: WaitForFirstConsumer
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: existing-dataset
-  annotations:
-    pillar-csi.bhyoo.com/import-zfs-dataset: tank/k8s/existing-dataset
-spec:
-  storageClassName: existing-datasets-local
-  accessModes: [ReadWriteOnce]
-  volumeMode: Filesystem
-  resources:
-    requests:
-      storage: 20Gi
-```
-
-The dataset must already exist as a ZFS filesystem directly below the configured pool and parent dataset. It must have a finite effective `refquota` or `quota` of exactly the requested size. Adoption preserves ZFS properties, mount state and data. It does not set a quota, change a mountpoint, or expand the dataset.
-
-### Node mount lifecycle
-
-The file node does not stage volumes. Its `NodeGetCapabilities` advertises only `GET_VOLUME_STATS`, and `NodeStageVolume`, `NodeUnstageVolume` and `NodeExpandVolume` return `Unimplemented`. The kubelet calls `NodePublishVolume` once per pod target, and the file node mounts that target directly: a local publish bind-mounts the owned proxy of the source, and a multi-node publish mounts the owned-host NFS export with the bundled NFSv4.2 helper. Only the controller-produced context decides which path runs; the recorded native identity, not the NFS hint, decides what is mounted. A `readonly` mount applies to its own target and does not make other targets read-only.
-
-`NodeUnpublishVolume` removes only the mount it is asked for, and only after the mount table proves it is this volume's recorded publish. Other pods keep their mounts of the same volume, and the source, the owned proxy and the NFS export stay in place because the agent and controller own them. The file node keeps a durable record of each directly published volume under `/var/lib/pillar-csi/node/files/` and deletes the record when the last target is unpublished. The record's target entry is written before the mount, so a crash between the two leaves durable intent that a retry converges.
-
-The file node does not scan mounts at startup. `NodePublishVolume`, `NodeUnpublishVolume` and `NodeGetVolumeStats` reconcile the durable record with the kernel mount table on each call: an existing target mount is accepted only when it proves to be this volume's publish, and a foreign mount is refused. Only publish creates mounts; stats fails closed when the recorded target is not mounted, and unpublish removes the proven mount and its recorded intent without recreating anything. A remote target is verified only by mount-table identity (the recorded export source, an `nfs`/`nfs4` type and the read-only flag); a successful mount is what marks the path usable. A local bind must additionally prove it binds the owned proxy's adopted root and answer a read probe. `NodeGetVolumeStats` revalidates the recorded identity, backend layout and exact quota through the agent `InspectImport` RPC and reports the quota as the total capacity; it does not read shared-filesystem `statfs` numbers as if they were per-volume usage.
-
-A file record that still names a staging path is outside this lifecycle: publish, unpublish and stats fail closed on it and leave the record and its mount untouched.
-
-### Adoption restrictions and reuse
-
-- `pillar-csi.bhyoo.com/import-directory` and `pillar-csi.bhyoo.com/import-zfs-dataset` are PVC annotations, not StorageClass parameters. They are mutually exclusive with each other and with `pillar-csi.bhyoo.com/import-zvol` and `pillar-csi.bhyoo.com/import-lv`. The file driver does not dynamically create filesystems or import zvols or LVs.
-- The file driver sets `fsGroupPolicy: None`. It does not recursively chown the source, initialize an fsGroup, or change existing DAC, ACLs or properties.
-- The controller and agent revalidate the recorded native identity, exact quota and backend layout on retries and later lifecycle operations. A replaced directory, changed UUID, inode, project ID, dataset GUID, quota or configured root is refused. Expansion is always refused.
-- Use `reclaimPolicy: Retain` when you need manual PV reuse. After the old PVC is gone, clear the retained PV's old claim reference and bind a new PVC to the same PV. Keep the PV's `files.pillar-csi.bhyoo.com` CSI driver and volume handle; do not reprovision the source:
-
-  ```sh
-  kubectl patch pv <pv-name> --type=json \
-    -p='[{"op":"remove","path":"/spec/claimRef"}]'
-  ```
-
-  A manually rebound claim includes the PV name:
-
-  ```yaml
-  spec:
-    storageClassName: existing-files-local
-    volumeName: <pv-name>
-  ```
-
-  The new PVC sets `spec.volumeName: <pv-name>` and uses the same file CSI StorageClass. Retain keeps the lifecycle record and source available for this rebinding. Deleting a filesystem-adoption volume retires its CSI lifecycle and exports but does not delete the original directory or dataset. This differs from zvol adoption: deleting an imported zvol with `reclaimPolicy: Delete` remains destructive. See [Import a zvol](https://pillar-csi.bhyoo.com/docs/how-to/import-zvol/) for that separate workflow.
+[Adopt an existing directory or ZFS filesystem](https://pillar-csi.bhyoo.com/docs/how-to/import-filesystem/) covers preparing the quota, the chart values, the manifests and reusing a retained volume.
 
 ## Troubleshooting
 
@@ -616,7 +396,7 @@ Security notes:
 - The agent and node metrics endpoints are plaintext HTTP with no authentication. They listen on the host IP, so anyone who can reach the node can read them. Metrics carry no volume, PV or NQN labels, but they do show pool names and NVMe-oF target addresses. Restrict access with a NetworkPolicy or host firewall if needed.
 - The agent's gRPC port is plaintext by default and accepts a W3C `traceparent` from any caller, so a caller can force the agent to record and export spans. Such a caller could already call any agent RPC.
 
-[docs/observability.md](docs/observability.md) has the metric and span reference, TraceQL queries for finding a PVC's traces, example alert rules, and a known limitation: with `mtls.enabled=true`, volume operations fail with `Unavailable` while the agent health check passes.
+[docs/observability.md](docs/observability.md) has the metric and span reference, TraceQL queries for finding a PVC's traces, and example alert rules. [Monitor and trace pillar-csi](https://pillar-csi.bhyoo.com/docs/how-to/monitoring/) is the setup guide.
 
 ## Documentation
 
@@ -624,12 +404,12 @@ Security notes:
 - [Install with Helm](https://pillar-csi.bhyoo.com/docs/how-to/install-helm/)
 - [Prepare a ZFS node](https://pillar-csi.bhyoo.com/docs/how-to/prepare-zfs-node/) and [prepare an LVM node](https://pillar-csi.bhyoo.com/docs/how-to/prepare-lvm-node/)
 - [Volume overrides](https://pillar-csi.bhyoo.com/docs/how-to/volume-overrides/) and [PVC annotations](https://pillar-csi.bhyoo.com/docs/reference/annotations/)
-- [Import a zvol](https://pillar-csi.bhyoo.com/docs/how-to/import-zvol/) and [adopt an existing LVM logical volume](https://pillar-csi.bhyoo.com/docs/how-to/import-lv/)
+- [Import a zvol](https://pillar-csi.bhyoo.com/docs/how-to/import-zvol/), [adopt an existing LVM logical volume](https://pillar-csi.bhyoo.com/docs/how-to/import-lv/), and [adopt a directory or ZFS filesystem](https://pillar-csi.bhyoo.com/docs/how-to/import-filesystem/)
 - [Tune NVMe-oF](https://pillar-csi.bhyoo.com/docs/how-to/tune-nvmeof/) and [configure iSCSI](https://pillar-csi.bhyoo.com/docs/how-to/configure-iscsi/)
 - [Expand a volume](https://pillar-csi.bhyoo.com/docs/how-to/expand-volume/) and [node maintenance](https://pillar-csi.bhyoo.com/docs/how-to/node-maintenance/)
 - [CRD reference](https://pillar-csi.bhyoo.com/docs/reference/crd/) and [Helm values](https://pillar-csi.bhyoo.com/docs/reference/helm-values/)
 - [Architecture](https://pillar-csi.bhyoo.com/docs/explanation/architecture/)
-- [Monitoring and tracing](docs/observability.md)
+- [Monitor and trace pillar-csi](https://pillar-csi.bhyoo.com/docs/how-to/monitoring/) and the [telemetry reference](docs/observability.md)
 - [FAQ](https://pillar-csi.bhyoo.com/docs/community/faq/)
 
 ## FAQ
@@ -648,7 +428,7 @@ No. pillar-node logs in to iSCSI targets itself and hands the connection to the 
 
 ### Can pods on two nodes write to the same volume?
 
-pillar-csi rejects `ReadWriteMany`, and it refuses to publish a `ReadWriteOnce` volume to a second node until the first node unpublishes it. `ReadOnlyMany` volumes can be mounted on several nodes at once.
+Yes, over NFS: a ZFS dataset supports `ReadWriteMany`. Block volumes over NVMe-oF/TCP and iSCSI reject it, and pillar-csi refuses to publish a `ReadWriteOnce` block volume to a second node until the first node unpublishes it. `ReadOnlyMany` volumes can be mounted on several nodes at once.
 
 ## Contributing
 

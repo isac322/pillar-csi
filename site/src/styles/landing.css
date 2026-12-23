@@ -323,6 +323,23 @@ html:not(.js) :is(.fig-tools, .stepper, .tool-btn) { display: none; }
 @keyframes seat-in { from { transform: translateX(10px); opacity: 0; } }
 @keyframes seat-line { 0%, 35% { background: rgb(242 212 147 / 0.2); } }
 
+/* Fits: one row per thing the reader already has, and the setting that connects it */
+.fits { padding-block: clamp(4rem, 7vw, 6.5rem) 0; }
+.fits ul { margin: 2.25rem 0 0; padding: 0; list-style: none; }
+.fits li {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 30rem);
+  align-items: center;
+  gap: 1.5rem clamp(1.5rem, 4vw, 4rem);
+  padding-block: 2rem;
+  border-top: 1px solid var(--divider);
+}
+.fits .loose { justify-self: center; max-width: 100%; height: auto; }
+.fits h3 { font-size: 1.6rem; letter-spacing: -0.015em; word-spacing: 0.04em; }
+.fits p { max-width: 48ch; margin-top: 0.6rem; color: var(--fg-2); font-size: 1.125rem; }
+.fits a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0.35rem; font-weight: 620; }
+.fits .code { margin: 0; }
+
 /* Notes and close */
 .closing { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(2.5rem, 6vw, 6rem); align-items: center; padding-block: clamp(4rem, 7vw, 6.5rem) 3.5rem; }
 .closing h2 { font-size: clamp(1.8rem, 2.7vw, 2.5rem); }
@@ -358,6 +375,8 @@ html:not(.js) :is(.fig-tools, .stepper, .tool-btn) { display: none; }
   .stepper .tool-btn { grid-column: 1 / -1; justify-self: center; margin-top: -0.75rem; }
   .steps-text .code { grid-column: 1 / -1; }
   .start-part { width: 170px; height: auto; }
+  .fits li { grid-template-columns: 9rem minmax(0, 1fr); }
+  .fits .code { grid-column: 2; }
 }
 @media (max-width: 899px) {
   .hero, .steps-grid, .inv-head, .inv-sheet, .mix-copy, .closing { grid-template-columns: minmax(0, 1fr); }
@@ -390,6 +409,9 @@ html:not(.js) :is(.fig-tools, .stepper, .tool-btn) { display: none; }
 }
 @keyframes step-in { from { opacity: 0; transform: translateY(8px); } }
 @media (max-width: 560px) {
+  .fits li { grid-template-columns: minmax(0, 1fr); }
+  .fits .loose { justify-self: start; margin-left: -1rem; }
+  .fits .code { grid-column: 1; font-size: 0.8125rem; }
   .top nav { gap: 0; }
   .brand img { height: 32px; }
   .top .gh span { display: none; }

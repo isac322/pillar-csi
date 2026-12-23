@@ -32,7 +32,7 @@ Configuration has three axes: storage, protocol and filesystem. Each axis has a 
 | Protocol | `PillarProtocol.spec.protocol.{nvmeofTcp,iscsi,nfs}` | `PillarStorageClass.spec.overrides.protocol` | `pillar-csi.bhyoo.com/protocol` |
 | Filesystem | `fsType: ext4` | `PillarStorageClass.spec.filesystem` | `pillar-csi.bhyoo.com/filesystem` |
 
-The protocols are `nvmeofTcp`, `iscsi`, and `nfs`; `zfs` and `lvm` are the backends, with `zfs.volumeType: dataset` required for NFS. NFS uses the same resource shape but its version, port, ACL and squash fields are structural and cannot be overridden per binding or PVC. SMB and directory backends are unavailable.
+The protocols are `nvmeofTcp`, `iscsi`, and `nfs`; `zfs` and `lvm` are the backends, with `zfs.volumeType: dataset` required for NFS. NFS uses the same resource shape but its version, port, ACL and squash fields are structural and cannot be overridden per binding or PVC. The `directory` backend has nothing to override, and SMB is unavailable.
 
 ## What you can override
 

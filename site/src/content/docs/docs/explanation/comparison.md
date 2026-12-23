@@ -79,7 +79,8 @@ pillar-csi fits a cluster where one or a few machines hold the disks in ZFS or L
 
 - Replication or high availability. Each volume lives on one storage node, and it is unavailable while that node is down.
 - Snapshots or clones.
-- SMB or directory backends. NFSv4.2 is supported only with a ZFS dataset.
+- SMB.
+- New volumes carved out of a plain directory. pillar-csi creates NFS volumes only as ZFS datasets; it can [adopt a directory](/docs/how-to/import-filesystem/) that already exists.
 - iSCSI multipath.
 - A storage host outside the cluster. The chart runs the agent as a DaemonSet, so the storage node must be a Kubernetes node.
 

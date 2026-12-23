@@ -140,17 +140,22 @@ For iSCSI thin provisioning against storage nodes affected by the Linux 6.19–7
 
 | Port | Protocol | Listener | Clients | Configured by |
 | --- | --- | --- | --- | --- |
-| 9500 | TCP (gRPC) | `pillar-agent` on each storage node, bound on the host network | `pillar-controller` Pods | `agent.grpcPort`, `agent.hostPort`; per agent with `PillarAgent.spec.nodeRef.port` |
+| 9500 | TCP (gRPC) | `pillar-agent` on each storage node, bound on the host network | `pillar-controller` Pods; worker nodes too with the file driver | `agent.grpcPort`, `agent.hostPort`; per agent with `PillarAgent.spec.nodeRef.port` |
 | 4420 | TCP (NVMe-oF) | Kernel target on each storage node | Worker nodes | `PillarProtocol.spec.protocol.nvmeofTcp.port` |
 | 2049 | TCP (NFSv4.2) | Kernel NFS server and owned export supervisor on each storage node | Worker nodes | Fixed; `PillarProtocol.spec.protocol.nfs.port` must be 2049 |
 | 3260 | TCP (iSCSI) | Kernel LIO target on each storage node | Worker nodes | `PillarProtocol.spec.protocol.iscsi.port` |
 | 9808 | TCP (HTTP) | Node plugin liveness probe, bound on each node's host network | kubelet | `node.livenessPort` |
 | 9443 | TCP (HTTPS) | Admission webhook in the controller Pod, behind a Service on port 443 | Kubernetes API server | `webhook.port` |
-| 8080 | TCP (HTTP) | Controller metrics, Pod network | Prometheus | `controller.metricsPort` |
+| 8080 | TCP (HTTPS) | Controller metrics, Pod network | Prometheus | `controller.metricsPort`, `metrics.controller.secure` |
+| 9501 | TCP (HTTP) | Agent metrics, bound on each storage node's host network when `metrics.enabled` is on | Prometheus | `metrics.agent.port` |
+| 9502 | TCP (HTTP) | Node plugin metrics, bound on each node's host network when `metrics.enabled` is on | Prometheus | `metrics.node.port` |
+| 8090, 8091, 8092 | TCP (HTTP) | CSI provisioner, attacher and resizer metrics, Pod network, when `metrics.enabled` is on | Prometheus | `metrics.sidecars` |
+| 8180 | TCP (HTTPS) | File driver controller metrics, Pod network, when `fileDriver.enabled` is on | Prometheus | `fileDriver.controller.metricsPort`, `metrics.controller.secure` |
+| 9503 | TCP (HTTP) | File driver node metrics, bound on each node's host network, when `fileDriver.enabled` and `metrics.enabled` are on | Prometheus | `fileDriver.node.metricsPort` |
 | 8081 | TCP (HTTP) | Controller health and readiness, Pod network | kubelet | `controller.healthProbePort` |
 | 9809 | TCP (HTTP) | Controller CSI liveness probe, Pod network | kubelet | `controller.livenessPort` |
 
-The controller reaches each agent at the node's `InternalIP` by default; `PillarAgent.spec.nodeRef.addressType` selects `ExternalIP` instead. Firewalls between nodes must allow 9500 from the controller's Pods to storage nodes, and the protocol port from worker nodes to storage nodes: 4420 for NVMe-oF, 3260 for iSCSI, or 2049 for NFS. NFS RPC TLS is not offered; protect the network separately.
+The controller reaches each agent at the node's `InternalIP` by default; `PillarAgent.spec.nodeRef.addressType` selects `ExternalIP` instead. Firewalls between nodes must allow 9500 from the controller's Pods to storage nodes, 9500 from worker nodes to storage nodes if you use the [file driver](/docs/how-to/import-filesystem/), and the protocol port from worker nodes to storage nodes: 4420 for NVMe-oF, 3260 for iSCSI, or 2049 for NFS. NFS RPC TLS is not offered; protect the network separately.
 
 Port 9808 is a common default for CSI liveness probes. If another CSI driver's node plugin already uses host port 9808, set `node.livenessPort` to a free port.
 

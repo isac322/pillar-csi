@@ -12,7 +12,6 @@ pillar-csi exposes Prometheus metrics from the controller, the storage agent and
 - [Go from a failure log line to its trace](#go-from-a-failure-log-line-to-its-trace)
 - [Did an agent call fail in transport or in the agent?](#did-an-agent-call-fail-in-transport-or-in-the-agent)
 - [Example alert rules](#example-alert-rules)
-- [Known limitation: mTLS breaks the CSI to agent path](#known-limitation-mtls-breaks-the-csi-to-agent-path)
 
 ## Enable metrics and tracing
 
@@ -35,7 +34,7 @@ helm upgrade --install pillar-csi oci://ghcr.io/isac322/charts/pillar-csi \
 | `metrics.podMonitor.enabled` | `false` | Renders prometheus-operator PodMonitors. Needs the `monitoring.coreos.com/v1` PodMonitor CRD; the render fails with a clear message without it. `interval`, `scrapeTimeout` and `labels` apply to every PodMonitor. |
 | `tracing.enabled` | `false` | Renders the `OTEL_*` environment into the controller, agent and node. The render fails if `tracing.endpoint` is empty. |
 | `tracing.endpoint` | `""` | OTLP/gRPC endpoint, for example `http://tempo-distributor.monitoring:4317`, or `http://$(HOST_IP):4317` for a collector on each node. `HOST_IP` is set in the controller, agent and node containers. |
-| `tracing.insecure` | `true` | Sets `OTEL_EXPORTER_OTLP_INSECURE`. |
+| `tracing.insecure` | `true` | Sets `OTEL_EXPORTER_OTLP_INSECURE`. It has no effect when `tracing.endpoint` has a scheme: `http://` is always plaintext and `https://` always TLS. |
 | `tracing.samplerRatio` | `"1.0"` | Sets `OTEL_TRACES_SAMPLER_ARG`: the fraction of new traces to keep, from 0 to 1. A value that doesn't parse stops the binary at startup. |
 
 What the PodMonitors scrape:
@@ -117,24 +116,27 @@ Rules that hold for every `pillar_csi_*` metric:
 
 | id | name | type | labels and allowed values | unit | from | answers |
 |---|---|---|---|---|---|---|
-| M1 | `pillar_csi_pool_size_bytes` | gauge | `pool` (pool or VG name from the agent config); `backend`: `zfs-zvol`, `lvm-lv` | bytes | agent | How big is each pool? |
+| M1 | `pillar_csi_pool_size_bytes` | gauge | `pool` (pool, VG or logical pool name from the agent config); `backend`: `zfs-zvol`, `lvm-lv`, `other` (ZFS datasets and directories) | bytes | agent | How big is each pool? |
 | M2 | `pillar_csi_pool_available_bytes` | gauge | `pool`, `backend` | bytes | agent | How much space can new volumes still use? This is the same refreservation-aware value that CreateVolume checks. |
 | M3 | `pillar_csi_pool_provisioned_bytes` | gauge | `pool`; `backend`: `zfs-zvol`, `lvm-lv` (LVM thin pools only) | bytes | agent | How much have I promised? ZFS: sum of `volsize` under the parent dataset. LVM thin: sum of LV sizes in the thin pool. Not emitted for linear LVM, which cannot overcommit. Refreshed every 5 minutes. |
 | M4 | `pillar_csi_pool_thin_metadata_used_ratio` | gauge | `pool`; `backend`: `lvm-lv` | ratio | agent | Is the LVM thin-pool metadata filling up? LVM thin only. |
 | M5 | `pillar_csi_agent_subsystem_healthy` | gauge (0 or 1) | `subsystem`: `nvmet_configfs`, `pool`; `pool` (`""` for `nvmet_configfs`, else the pool name) | - | agent | Which part of the agent is broken: the nvmet configfs or a specific pool? 1 = healthy. |
-| M6 | `grpc_server_started_total`, `grpc_server_handled_total`, `grpc_server_handling_seconds` | counter, counter, histogram | `grpc_type`: `unary`, `server_stream`, `client_stream`, `bidi_stream`; `grpc_service`: `pillar_csi.agent.v1.AgentService`, `grpc.health.v1.Health`; `grpc_method`: the 17 AgentService RPCs plus `Check`, `Watch`; `grpc_code` (counters only): the 17 gRPC code names | seconds; buckets 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120 | agent | What does the agent itself see: calls, failures by code, and handling time? Rejections by drain and by the export-restore gate are counted too. `started - handled` = calls in flight. |
+| M6 | `grpc_server_started_total`, `grpc_server_handled_total`, `grpc_server_handling_seconds` | counter, counter, histogram | `grpc_type`: `unary`, `server_stream`, `client_stream`, `bidi_stream`; `grpc_service`: `pillar_csi.agent.v1.AgentService`, `grpc.health.v1.Health`; `grpc_method`: the AgentService RPCs plus `Check`, `Watch`; `grpc_code` (counters only): the 17 gRPC code names | seconds; buckets 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120 | agent | What does the agent itself see: calls, failures by code, and handling time? Rejections by drain and by the export-restore gate are counted too. `started - handled` = calls in flight. |
 | M7 | `pillar_csi_agent_fencing_decisions_total` | counter | `fence_op`: `grant`, `revoke`, `destroy`; `decision`: see [below](#fencing-decisions) | - | agent | Is fencing rejecting operations, for which reason, and is it spiking? |
 | M8 | `pillar_csi_nvmet_configfs_errors_total` | counter | `op`: `write`, `trigger`, `mkdir`, `symlink`, `unlink`, `rmdir`; `errno`: `EBUSY`, `EINVAL`, `ENOENT`, `EEXIST`, `EPERM`, `EACCES`, `ENOSPC`, `ENODEV`, `other` | - | agent | Which configfs operation fails, with which errno, and is one errno spiking across agents? Counts only errors returned to the caller; tolerated best-effort teardown misses (EPERM rmdir of kernel default groups, ENOENT disable write on an already-removed namespace) are not counted. |
 | M9 | `pillar_csi_exec_duration_seconds` | histogram | `executable`: `zfs`, `lvs`, `vgs`, `lvcreate`, `lvremove`, `lvextend`, `dmsetup`, `mkfs.ext4`, `mkfs.ext3`, `mkfs.ext2`, `mkfs.xfs`, `resize2fs`, `xfs_growfs`, `other`; `subcommand`: for `zfs` `create`, `destroy`, `set`, `get`, `list`; for `dmsetup` `create`, `reload`, `resume`, `suspend`, `remove`, `table`, `info`, `status`; unknown `other`; `""` for other executables; `result`: `ok`, `exit_error`, `start_error`, `canceled` | seconds; buckets 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300 | agent, node | How long do external commands take, and is one failing fleet-wide? Every command is counted, traced or not. |
-| M10 | `pillar_csi_agent_client_requests_total` | counter | `agent` (PillarAgent name; the dial target if unknown); `method`: the 17 AgentService RPC names; `code`: the 17 gRPC code names | - | controller | What does the controller see when it calls each agent? Compare with M6 to tell transport failures from agent failures. |
+| M10 | `pillar_csi_agent_client_requests_total` | counter | `agent` (PillarAgent name; the dial target if unknown); `method`: the AgentService RPC names; `code`: the 17 gRPC code names | - | controller | What does the controller see when it calls each agent? Compare with M6 to tell transport failures from agent failures. |
 | M11 | `pillar_csi_resource_status_condition` | gauge (0 or 1) | `kind`: `PillarAgent`, `PillarStore`; `name`; `type` (condition type); `status`: `True`, `False`, `Unknown`; `reason` | - | controller, leader only | Which agents and stores are not ready, and why? One series per object and condition; the current status has value 1. |
-| M12 | `pillar_csi_store_info` | gauge (always 1) | `store`, `agent`, `pool`, `backend`: `zfs-zvol`, `lvm-lv` | - | controller, leader only | Which store is this pool? Join agent pool metrics to store names on `pool`. |
+| M12 | `pillar_csi_store_info` | gauge (always 1) | `store`, `agent`, `pool`, `backend`: `zfs-zvol`, `zfs-dataset`, `lvm-lv`, `directory` | - | controller, leader only | Which store is this pool? Join agent pool metrics to store names on `pool`. |
 | M13 | `pillar_csi_volumes` | gauge | `agent`, `backend`, `phase`: `Provisioning`, `CreatePartial`, `Ready`, `Deleting` | volumes | controller, leader only | How many volumes each agent has, and are any stuck half-created? |
 | M14 | `pillar_csi_volumes_export_unreconciled` | gauge | `agent`; `reason`: `ExportSpecMissing`, `AgentUnavailable`, `ReconcileFailed`, `StaleGeneration` | volumes | controller, leader only | How many volumes have a storage-side export that doesn't match what it should be, and why? |
 | M15 | `pillar_csi_volumes_reaped_total` | counter | `agent`; `result`: `reaped`, `kept`, `error` | - | controller | Did pillar-csi delete backend storage of an abandoned provisioning on its own, and did that fail? |
 | M16 | `pillar_csi_tls_certificate_not_after_timestamp_seconds` | gauge | `role`: `agent_server`, `controller_client`, `ca` | seconds (Unix time) | agent, controller | When do the certificates **loaded in memory** expire? They are read once at startup, so a rotated Secret doesn't change this until a restart. Absent without mTLS. |
 | M17 | `pillar_csi_node_nvmeof_controllers` | gauge | `target_address` (`traddr:trsvcid`); `state`: `live`, `connecting`, `resetting`, `deleting`, `deleting (no IO)`, `new`, `dead`, `other` | controllers | node | Is this worker's NVMe-oF path to a storage node degraded right now? Counts only pillar-csi subsystems. |
 | M18 | `pillar_csi_build_info` | gauge (always 1) | `component`: `controller`, `agent`, `node`; `version`, `revision`, `go_version` | - | all | Which version and revision runs where? |
+| M20 | `pillar_csi_node_trim_operations_total` | counter | `result`: `success`, `skipped` (read-only, or not the volume's mounted filesystem), `unsupported` (no discard support), `error` | - | node | Does the periodic trim of staged volumes work? |
+| M21 | `pillar_csi_node_trim_bytes_total` | counter | none | bytes | node | How much space did periodic trim report as discarded? |
+| M22 | `pillar_csi_node_trim_duration_seconds` | histogram | none | seconds; buckets 1, 4, 16, 64, 256, 1024, 4096, 16384 | node | How long does a successful trim of one volume take? |
 | M19 | `go_*`, `process_*` | library default | library default | - | agent, node | Is the process short of memory, CPU or file descriptors? The controller already exports these through controller-runtime. |
 
 Pool metrics (M1, M2, M4, M5) come from a cache that refreshes at most every 15 seconds with a 10 second timeout. If a pool's refresh fails or times out, its series disappear until the next good refresh. A scrape never runs a storage command itself.
@@ -209,10 +211,10 @@ Names:
 | attribute | value |
 |---|---|
 | `pillar_csi.volume.id` | The CSI volume ID. |
-| `pillar_csi.pv.name` | The PV name, which is also the PillarVolumeState name. For a Pending PVC it is `pvc-<PVC uid>`. |
+| `pillar_csi.pv.name` | The PV name, which is also the PillarVolumeState name. For a Pending PVC it is `pvc-<PVC uid>`. For an imported or adopted volume it is the last part of the volume ID instead, not the PV name: search by `pillar_csi.volume.id` or `pillar_csi.pvc.name`. |
 | `pillar_csi.agent.name` | PillarAgent name. |
-| `pillar_csi.protocol.type` | `nvmeof-tcp` |
-| `pillar_csi.backend.type` | `zfs-zvol`, `lvm-lv` |
+| `pillar_csi.protocol.type` | `nvmeof-tcp`, `iscsi`, `nfs` |
+| `pillar_csi.backend.type` | `zfs-zvol`, `zfs-dataset`, `lvm-lv`, `directory`. Agent spans (SP5) report `other` for ZFS datasets and directories. |
 | `pillar_csi.pool.name` | Pool or VG name. |
 
 The agent only knows `<pool>/<pv>`, so SP5 sets `pillar_csi.pv.name` and `pillar_csi.pool.name` (plus `pillar_csi.backend.type`).
@@ -282,7 +284,7 @@ An NVMe device wait timeout (SP11 `error.type=timeout`) reaches Kubernetes as No
 
 ## Find the traces of a PVC, PV or Pod
 
-Every volume span carries `pillar_csi.pv.name`. Get the PV name of a PVC:
+Volume spans carry `pillar_csi.pv.name`. For imported and adopted volumes that value is not the PV name, so search by `pillar_csi.pvc.name` or `pillar_csi.volume.id`. The file driver's controller sends no traces. Get the PV name of a PVC:
 
 ```sh
 kubectl get pvc data -n app -o jsonpath='{.spec.volumeName}'
@@ -296,8 +298,8 @@ TraceQL (Grafana Tempo):
 # Every trace of the volume: controller, agent and node
 { span.pillar_csi.pv.name = "pvc-0b8c7a52-..." }
 
-# Only the failures
-{ span.pillar_csi.pv.name = "pvc-0b8c7a52-..." && status = error }
+# Only the failures (status = error misses refused requests such as InvalidArgument)
+{ span.pillar_csi.pv.name = "pvc-0b8c7a52-..." && span.error.type != nil }
 
 # By PVC name (controller spans only)
 { span.pillar_csi.pvc.name = "data" && span.pillar_csi.pvc.namespace = "app" }
@@ -510,14 +512,3 @@ spec:
           annotations:
             summary: "{{ $labels.pod }} uses a {{ $labels.role }} certificate that expires in under 7 days; restart it to load the renewed one"
 ```
-
-## Known limitation: mTLS breaks the CSI to agent path
-
-With `mtls.enabled=true`, the controller's CSI calls to the agent (CreateVolume, publish, expand, delete, export restore and resync) still dial the agent without TLS, while the agent requires a client certificate. Only the PillarAgent health check uses mTLS. So the agent looks connected and authenticated, but every volume operation fails. Keep `mtls.enabled=false` until this is fixed.
-
-How it shows up in telemetry:
-
-- `pillar_csi_agent_client_requests_total{method!="HealthCheck", code="Unavailable"}` rises for the agent, while `{method="HealthCheck", code="OK"}` keeps rising.
-- `pillar_csi_resource_status_condition{kind="PillarAgent", type="AgentConnected", status="True"}` stays 1 (reason `Authenticated`).
-- The agent's `grpc_server_handled_total` has no matching failures: the handshake fails before any handler runs. This is the transport signature from [the query above](#did-an-agent-call-fail-in-transport-or-in-the-agent).
-- In traces, the SP1 span fails, and its SP2 CLIENT children end in `Unavailable` with no SP5 SERVER child.

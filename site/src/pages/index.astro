@@ -47,6 +47,40 @@ agent:
     - lvm:
         volumeGroup: data-vg`;
 
+const FITS = [
+  {
+    part: 'volume',
+    title: 'Volumes that already hold data',
+    text: 'Point a PVC at an existing zvol or logical volume. The driver serves it in place and copies nothing. Turn on the file driver to do the same for a directory or ZFS filesystem.',
+    link: ['/docs/reference/support-matrix/#adopting-existing-volumes', 'What you can adopt'],
+    code: `# PersistentVolumeClaim
+metadata:
+  annotations:
+    pillar-csi.bhyoo.com/import-zvol: tank/k8s/db`,
+  },
+  {
+    part: 'pod',
+    title: 'Pods on the storage node',
+    text: 'Let them use a block volume directly, with no network hop. When the pod moves to another node, the volume goes back to NVMe-oF/TCP or iSCSI.',
+    link: ['/docs/how-to/local-attach/', 'How local attach works'],
+    code: `# PillarStorageClass
+spec:
+  localAttach: true`,
+  },
+  {
+    part: 'controller',
+    title: 'Prometheus and OpenTelemetry',
+    text: 'Metrics cover pool space, agent health and failed operations. Traces show which step failed for one PVC.',
+    link: ['/docs/how-to/monitoring/', 'Set up monitoring'],
+    code: `# values.yaml
+metrics:
+  enabled: true
+tracing:
+  enabled: true
+  endpoint: http://tempo.monitoring:4317`,
+  },
+];
+
 const store = (backend: string) => `apiVersion: pillar-csi.bhyoo.com/v1alpha1
 kind: PillarStore
 metadata:
@@ -285,6 +319,23 @@ const YAML = [
           <div class="mix-fig"><Assembly id="mix" step="done" crop="tight" pools={['zfs', 'lvm']} /></div>
           <pre class="code mix-yaml" data-yaml tabindex="0" aria-label="Matching YAML"><code>{YAML.map(([k, code]) => <span class="yaml-part" data-for={k} hidden={k !== 'zvol' && k !== 'nvme'}><Yaml code={code} /></span>)}</code></pre>
         </div>
+      </section>
+
+      <section class="fits wrap" aria-labelledby="fits-h">
+        <h2 id="fits-h">Works with what you already run</h2>
+        <ul>
+          {FITS.map(({ part, title, text, link: [href, label], code }) => (
+            <li>
+              <Part name={part} scale={52} />
+              <div>
+                <h3>{title}</h3>
+                <p>{text}</p>
+                <a href={href}>{label}</a>
+              </div>
+              <pre class="code" tabindex="0" aria-label={`Setting: ${title}`}><code><Yaml code={code} /></code></pre>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section class="closing wrap" aria-labelledby="notes-h">
