@@ -1,8 +1,6 @@
 ---
 title: Expand a volume
 description: Grow a pillar-csi PVC backed by a ZFS zvol, ZFS dataset, or LVM logical volume while it stays mounted; block filesystems resize on the worker and NFS datasets grow server-side.
-sidebar:
-  order: 8
 ---
 
 pillar-csi supports online expansion. You raise the PVC's storage request, and the agent grows the zvol, ZFS dataset quota, or logical volume while the pod keeps running. Block volumes then grow their ext4 or xfs filesystem on the worker; NFS reports the larger dataset capacity without a node-side filesystem resize. Shrinking is not supported.

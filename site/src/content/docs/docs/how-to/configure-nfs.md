@@ -1,8 +1,6 @@
 ---
 title: Configure NFS volumes
 description: Serve shared ZFS datasets over NFSv4.2 without installing NFS userspace packages on Kubernetes nodes.
-sidebar:
-  order: 3
 ---
 
 NFS volumes use a ZFS dataset as the backend and NFSv4.2 as the network protocol. The storage node serves the dataset on TCP port `2049`; the node image carries the NFS mount helper. Kubernetes nodes need kernel NFS support, but they do not need `nfs-common`, `nfs-utils`, `mount.nfs`, or another host-side NFS package.

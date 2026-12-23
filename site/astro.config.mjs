@@ -7,6 +7,7 @@ import rehypeSlug from 'rehype-slug';
 import rehypeAutolinkHeadings from 'rehype-autolink-headings';
 import remarkAsides from './src/lib/remark-asides.mjs';
 import rehypeDocBlocks from './src/lib/rehype-doc-blocks.mjs';
+import paper from './src/lib/shiki-paper.json' with { type: 'json' };
 import vellum from './src/lib/shiki-vellum.json' with { type: 'json' };
 
 export default defineConfig({
@@ -15,7 +16,7 @@ export default defineConfig({
 	build: { format: 'directory' },
 	integrations: [mdx(), sitemap()],
 	markdown: {
-		shikiConfig: { theme: vellum, wrap: false },
+		shikiConfig: { themes: { light: paper, dark: vellum }, wrap: false },
 		remarkPlugins: [remarkDirective, remarkAsides],
 		rehypePlugins: [
 			rehypeSlug,

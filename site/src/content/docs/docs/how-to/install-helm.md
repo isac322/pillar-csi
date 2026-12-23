@@ -1,8 +1,6 @@
 ---
 title: Install pillar-csi with Helm
 description: Install the pillar-csi Helm chart from its OCI registry, set agent.backends for your ZFS pools or LVM volume groups, then upgrade or uninstall the release.
-sidebar:
-  order: 1
 ---
 
 This guide installs the pillar-csi chart from `oci://ghcr.io/isac322/charts/pillar-csi` and configures the storage agent. It assumes your storage nodes are ready: the pool or volume group exists and the kernel modules load. If not, start with [Prepare a ZFS storage node](/docs/how-to/prepare-zfs-node/) or [Prepare an LVM storage node](/docs/how-to/prepare-lvm-node/).

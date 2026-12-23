@@ -1,8 +1,6 @@
 ---
 title: Recover a volume stuck at ExportSpecMissing
 description: Manual pillar-csi runbook for legacy volumes whose export record is missing, including block exports and NFSv4.2 dataset exports.
-sidebar:
-  order: 11
 ---
 
 A volume provisioned before the controller started recording `exportSpec` (issue [#83](https://github.com/isac322/pillar-csi/issues/83)) has no durable desired state to rebuild after an agent restart, storage-node reboot, or target reload. The controller refuses to guess and sets `ExportReconciled=False` with reason `ExportSpecMissing`. This page repairs one volume at a time by supplying evidence-backed values.

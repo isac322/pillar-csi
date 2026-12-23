@@ -1,8 +1,6 @@
 ---
 title: Troubleshooting
 description: Diagnose pillar-csi problems in the controller, the storage node agent and the worker node plugin, with kubectl commands to confirm each symptom and the fix.
-sidebar:
-  order: 12
 ---
 
 pillar-csi reports its state through Kubernetes objects: conditions on the `Pillar*` resources, events on PVCs, and container logs. The examples assume the release name and namespace `pillar-csi`.

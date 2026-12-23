@@ -1,8 +1,6 @@
 ---
 title: Configure iSCSI
 description: Export pillar-csi volumes over iSCSI. Set the port, initiator ACL, CHAP authentication, login, replacement and NOP-Out timeouts per PillarProtocol, binding or volume, and prepare the nodes.
-sidebar:
-  order: 5
 ---
 
 A `PillarProtocol` with an `iscsi` member exports volumes over iSCSI instead of NVMe-oF/TCP. The storage node serves each volume from the kernel LIO target, and pillar-node logs in with its own initiator and hands the session to the kernel. No host needs `targetcli`, `iscsiadm`, `iscsid` or the `open-iscsi` package; the hosts need only kernel modules.

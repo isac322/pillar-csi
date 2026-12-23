@@ -1,8 +1,6 @@
 ---
 title: Configure mTLS between controller and agent
 description: Turn on mutual TLS for the pillar-csi controller-to-agent gRPC channel, with certificates issued by cert-manager or supplied as your own Kubernetes Secrets.
-sidebar:
-  order: 4
 ---
 
 The controller sends every volume operation to `pillar-agent` over gRPC on port `9500`. By default that channel is plaintext. Set `mtls.enabled=true` to make both ends present certificates signed by one CA. The agent then requires and verifies a client certificate, the controller verifies the agent's server certificate, and both sides accept TLS 1.3 only.

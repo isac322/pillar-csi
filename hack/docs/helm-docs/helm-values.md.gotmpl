@@ -1,8 +1,6 @@
 ---
 title: Helm values
 description: "Every Helm value in the pillar-csi chart with its type, default and description, generated from values.yaml. Use it to configure backends, mTLS and nodes."
-sidebar:
-  order: 4
 tableOfContents:
   maxHeadingLevel: 2
 ---

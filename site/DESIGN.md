@@ -8,7 +8,7 @@ tool ships inside one Helm release, and the host brings only a kernel and a pool
   the LVM group, a brass channel for the data path).
 - One light, high on the left. Rendered parts, buttons and sheets all follow it: lit top edge, shadow falling right.
 - **Brass is the data path and the current choice.** Volume, channel and collar are brass; so are the current step,
-  the chosen option, the current docs page and the star. Driver parts are green and never brass.
+  the chosen option and the star. Driver parts are green and never brass.
 - The connection lives in a slot inside the kernel plates, never through a driver part. Each protocol has its own collar.
 - A lamp on a part means seated and running. It goes out when the part lifts off.
 - Names are printed on the faces as live text. Only the protocol gets a callout.
@@ -32,7 +32,7 @@ The only added hue is the danger red #B4452F (dark theme #E28A72), used by docs 
 
 ## Shape and depth
 Hairlines are 1px box shadows, never a dark keyline. Radius 10px controls, 12px code and notes, 20px sheets, circles for
-steps and markers. Recessed tracks hold one sliding brass marker (backend, protocol, docs tabs). Controls are at least
+steps and markers. Recessed tracks hold one sliding brass marker (backend, protocol). Controls are at least
 44px tall, except the 36px docs copy button.
 
 ## Motion
@@ -43,10 +43,20 @@ steps and markers. Recessed tracks hold one sliding brass marker (backend, proto
 - I/O pulses are the only loop. They start once the pod is seated and stop off screen, in hidden tabs, on Pause, and under
   reduced motion.
 - Reduced motion: every pose changes instantly and the hero starts assembled.
-- Docs: the current nav item, tab marker and reading-position peg slide to their next seat. Nothing loops beside prose.
+- Docs: nothing moves beside prose except opening a navigation group.
 
 ## Assets
 - `kit/render.py` models and renders every part with Blender's Cycles, then packs `public/kit/*.webp` and
   `src/lib/kit.json`. Edit the script, never the images.
 - `src/lib/scene.ts` places the parts; `src/scripts/assembly.ts` holds the poses.
 - 900px and up: nodes side by side. Below: a rack, storage node over worker, joined by a riser.
+
+## Docs
+
+Reading comfort comes first; the docs borrow the landing's palette and type, not its hardware look.
+
+- One flat paper ground for sidebar, prose and contents list. No page card, no filled bars, no brass outside the star.
+- The sidebar shows seven task groups and opens only the current one. Labels are short nouns; the page title stays full.
+- Prose sits at a readable measure; tables may run wider. Code is a pale panel in light theme, a darker one in dark theme.
+- The docs home sells the install first (name a pool, install one chart, claim a volume), then lists every page.
+- `public/og.png` comes from the landing scene: run `kit/og.py` after changing the scene, palette or headline.

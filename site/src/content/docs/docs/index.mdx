@@ -3,46 +3,71 @@ title: pillar-csi documentation
 description: Docs for pillar-csi, a Kubernetes CSI driver that exports ZFS zvols and LVM volumes over NVMe-oF/TCP or iSCSI, and ZFS datasets over NFSv4.2. Tutorials, how-to guides, and reference.
 ---
 
-import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import HomeStep from '../../../components/docs/HomeStep.astro';
+import DocsIndex from '../../../components/docs/DocsIndex.astro';
 
-pillar-csi is a Container Storage Interface (CSI) driver for Kubernetes. It creates block volumes in the ZFS pools and LVM volume groups on your storage nodes, or filesystem datasets in ZFS, and serves them to pods over NVMe-oF/TCP, iSCSI, or NFSv4.2.
+One Helm release serves the ZFS pools and LVM volume groups on your storage nodes to pods, over NVMe-oF/TCP, iSCSI, or NFSv4.2. The images carry every tool the driver runs, so your hosts need only kernel support and a pool.
 
-The driver's container images carry every user-space tool it runs, so your hosts need only the kernel support and storage required by the protocol and backend. NVMe-oF/TCP, iSCSI, and NFSv4.2 ship today; SMB is planned and unavailable.
+<ol class="home-steps">
 
-If you have not installed pillar-csi yet, start with the tutorial. It takes you from one storage node to a pod with a mounted volume.
+<HomeStep art="pool" title="Name your pool">
 
-<LinkCard
-	title="Tutorial: your first PVC"
-	description="Set up a storage node with a ZFS pool or LVM volume group and create your first PVC."
-	href="/docs/tutorials/first-pvc/"
-/>
+<Tabs syncKey="backend">
+<TabItem label="ZFS">
 
-<CardGrid>
-	<LinkCard
-		title="How-to guides"
-		description="Install with Helm, configure NFS datasets, prepare nodes, enable mTLS, expand volumes, upgrade, and fix common failures."
-		href="/docs/how-to/install-helm/"
-	/>
-	<LinkCard
-		title="Configure NFS"
-		description="Serve shared ZFS datasets over NFSv4.2 with RWX, node-IP ACLs, quota expansion, and no host NFS packages."
-		href="/docs/how-to/configure-nfs/"
-	/>
-	<LinkCard
-		title="Reference"
-		description="Kernel prerequisites, supported platforms, CRD fields, Helm values, and annotations."
-		href="/docs/reference/prerequisites/"
-	/>
-	<LinkCard
-		title="Explanation"
-		description="How the agent, controller, and node plugin split the work, how fencing works, and how pillar-csi compares with other drivers."
-		href="/docs/explanation/architecture/"
-	/>
-	<LinkCard
-		title="Community"
-		description="Answers to common questions and a guide to contributing."
-		href="/docs/community/faq/"
-	/>
-</CardGrid>
+```yaml
+# values.yaml
+agent:
+  backends:
+    - zfs:
+        pool: tank
+```
 
-pillar-csi does not replicate data. Each volume lives on one storage node, so the volume is unavailable while that node is down. The [architecture page](/docs/explanation/architecture/) explains the data path in detail.
+</TabItem>
+<TabItem label="LVM">
+
+```yaml
+# values.yaml
+agent:
+  backends:
+    - lvm:
+        volumeGroup: data-vg
+```
+
+</TabItem>
+</Tabs>
+
+</HomeStep>
+
+<HomeStep art="carton" title="Install one chart">
+
+```sh
+helm install pillar-csi oci://ghcr.io/isac322/charts/pillar-csi \
+  --version 0.5.4 \
+  --namespace pillar-csi --create-namespace \
+  --values values.yaml \
+  --wait
+```
+
+</HomeStep>
+
+<HomeStep art="pod" title="Claim a volume">
+
+Describe the storage in four short resources, then mount a PVC in a pod. The tutorial has every manifest and takes about ten minutes.
+
+<a class="btn btn-main" href="/docs/tutorials/first-pvc/">Start the tutorial</a>
+
+</HomeStep>
+
+</ol>
+
+<div class="home-need">
+
+**Before you start,** you need Kubernetes 1.24 or later, Helm 3.8 or later, and the kernel modules for your protocol. See [Prerequisites](/docs/reference/prerequisites/).
+
+**One node, one copy.** pillar-csi does not replicate data, so a volume is unavailable while its storage node is down. See [Architecture](/docs/explanation/architecture/).
+
+</div>
+
+<DocsIndex />
