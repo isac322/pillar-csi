@@ -12,7 +12,7 @@
     "@astrojs/mdx": "^8.2.1",
     "@astrojs/sitemap": "^3.7.8",
     "@fontsource-variable/red-hat-display": "^5.3.1",
-    "@fontsource-variable/red-hat-mono": "^5.3.1",
+    "@fontsource-variable/red-hat-mono": "^6.0.0",
     "@fontsource-variable/red-hat-text": "^5.3.1",
     "astro": "^7.5.3",
     "hast-util-to-string": "^3.0.1",
