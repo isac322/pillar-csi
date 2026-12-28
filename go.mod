@@ -8,7 +8,7 @@ require (
 	github.com/go-logr/zapr v1.3.0
 	github.com/google/uuid v1.6.0
 	github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus v1.1.1
-	github.com/kubernetes-csi/csi-test/v5 v5.6.0
+	github.com/kubernetes-csi/csi-test/v5 v5.7.0
 	github.com/onsi/ginkgo/v2 v2.40.1
 	github.com/onsi/gomega v1.47.3
 	github.com/prometheus/client_golang v1.25.0
